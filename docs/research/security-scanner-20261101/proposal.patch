@@ -158,17 +158,30 @@
 +                boundary_line = text.count("\n", 0, boundary.start()) + 1
 +                if direction == "BEGIN":
 +                    if open_keys:
-+                        unknown(p, f"NESTED_PRIVATE_KEY:line={boundary_line}")
++                        unknown(p, f"REFUTO_NESTED_PRIVATE_KEY:line={boundary_line}")
 +                    open_keys.append((key_type, boundary_line))
 +                elif not open_keys:
-+                    unknown(p, f"ORPHAN_PRIVATE_KEY_END:line={boundary_line}")
++                    unknown(p, f"REFUTO_ORPHAN_PRIVATE_KEY_END:line={boundary_line}")
 +                else:
 +                    opening_type, opening_line = open_keys.pop()
 +                    if opening_type != key_type:
-+                        unknown(p, f"MISMATCHED_PRIVATE_KEY:line={opening_line}")
++                        unknown(p, f"REFUTO_MISMATCHED_PRIVATE_KEY:line={opening_line}")
 +            for _, opening_line in open_keys:
-+                unknown(p, f"UNTERMINATED_PRIVATE_KEY:line={opening_line}")
++                unknown(p, f"REFUTO_UNTERMINATED_PRIVATE_KEY:line={opening_line}")
 +    return scanned, unreadable, hits
  
  
  def _run_json(argv: list, timeout: int = 300, kind: str | None = None) -> dict:
+@@ -262,10 +326,10 @@
+     if tool == "trivy":
+         return (type(data.get("SchemaVersion")) is int and data["SchemaVersion"] == 2
+             and string(data.get("ArtifactName")) and string(data.get("ArtifactType"))
+-            and isinstance(data.get("Results"), list)
++            and isinstance(data.get("Results", []), list)
+             and all(isinstance(r, dict) and string(r.get("Target"))
+                 and isinstance(r.get("Vulnerabilities", []), (list, type(None)))
+                 and all(isinstance(v, dict) and all(string(v.get(k)) for k in ("VulnerabilityID", "PkgName", "Severity"))
+                     and v["Severity"] in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
+-                    for v in (r.get("Vulnerabilities") or [])) for r in data["Results"]))
++                    for v in (r.get("Vulnerabilities") or [])) for r in data.get("Results", [])))
+     return False
