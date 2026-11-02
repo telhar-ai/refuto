@@ -92,6 +92,20 @@ def ledger_path(workspace: Path) -> Path:
     return workspace / ".harness" / "evidence" / LEDGER
 
 
+def _texto_del_diario(path: Path) -> str:
+    """Lee una instantánea bajo el mismo bloqueo que los escritores cooperantes.
+
+    El append puede requerir varias escrituras del sistema operativo. Leer sin tomar
+    su bloqueo permite observar un JSON parcial y acusar de rotura una transacción
+    todavía en curso. El bloqueo cubre la lectura; la verificación posterior trabaja
+    sobre esos bytes. No repara ni descarta una cola truncada ya comprometida.
+    La garantía depende del mecanismo declarado en MECANISMO_DE_BLOQUEO.
+    """
+    with path.open("rb") as fh:
+        with _exclusivo(fh):
+            return fh.read().decode("utf-8")
+
+
 #: Semilla de la cadena de huellas. Un diario vacío tiene una cabeza definida, así que
 #: «no hay eventos» y «me borraron los eventos» dejan de ser el mismo estado.
 GENESIS = hashlib.sha256(b"harness.ledger/v1").hexdigest()
@@ -148,7 +162,8 @@ def cabeza(workspace: Path) -> str:
         return GENESIS
     try:
         with path.open("rb") as fh:
-            ultima = _ultima_linea(fh)
+            with _exclusivo(fh):
+                ultima = _ultima_linea(fh)
     except OSError:
         return GENESIS
     if not ultima:
@@ -402,7 +417,7 @@ def verificar_cadena(workspace: Path, esperado: str = "", *,
     previo, n, legado = GENESIS, 0, 0
     vistas: set = set()
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = _texto_del_diario(path).splitlines()
     except UnicodeDecodeError as exc:
         return {"ok": False, "estado": ROTA, "eventos": 0, "legado": 0, "rota_en": -1,
                 "motivo": f"el diario no es UTF-8 legible: {exc}", "cabeza": GENESIS,
@@ -496,7 +511,7 @@ def read_events(workspace: Path, kinds: list | None = None) -> list:
     if not path.is_file():
         return []
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in _texto_del_diario(path).splitlines():
         if not line.strip():
             continue
         try:
