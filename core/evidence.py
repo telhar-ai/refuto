@@ -417,7 +417,9 @@ def verificar_cadena(workspace: Path, esperado: str = "", *,
     previo, n, legado = GENESIS, 0, 0
     vistas: set = set()
     try:
-        lines = _texto_del_diario(path).splitlines()
+        # Sólo '\n' delimita registros: splitlines() corta también en U+2028/U+2029/U+0085 y
+        # \x1c-\x1e, que JSON admite dentro de una cadena (falso «diario ROTO», 2026-11-06).
+        lines = _texto_del_diario(path).split("\n")
     except UnicodeDecodeError as exc:
         return {"ok": False, "estado": ROTA, "eventos": 0, "legado": 0, "rota_en": -1,
                 "motivo": f"el diario no es UTF-8 legible: {exc}", "cabeza": GENESIS,
@@ -511,7 +513,7 @@ def read_events(workspace: Path, kinds: list | None = None) -> list:
     if not path.is_file():
         return []
     out = []
-    for line in _texto_del_diario(path).splitlines():
+    for line in _texto_del_diario(path).split("\n"):  # framing: sólo '\n', ver verificar_cadena
         if not line.strip():
             continue
         try:

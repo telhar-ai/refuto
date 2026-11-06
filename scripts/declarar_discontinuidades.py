@@ -62,7 +62,8 @@ def main() -> int:
     if not diario.is_file():
         print(f"  no hay diario en {diario}")
         return 1
-    lineas = diario.read_text(encoding="utf-8", errors="replace").splitlines()
+    # Sólo '\n' delimita registros (U+2028 y afines pueden ir dentro de una cadena JSON).
+    lineas = diario.read_text(encoding="utf-8", errors="replace").split("\n")
 
     previo, entradas, sospechosas = None, [], []
     huellas: dict = {}                                 # huella -> linea donde se escribio
