@@ -64,7 +64,7 @@ Refuto expone actualmente 27 subcomandos en `refuto.py`:
 ## 4. Dos Brechas Críticas Descubiertas en Auditoría
 
 ### 4.1 Brecha 1: Falso PASS en Salida de `cmd_verify` por Cobertura No Declarada
-* **Evidencia:** [`core/evidence.py:660`](../core/evidence.py#L660) vs [`refuto.py:1206-1223`](../refuto.py#L1206-L1223).
+* **Evidencia:** `core/evidence.py::verdict_of` vs [`refuto.py:1206-1223`](../refuto.py#L1206-L1223).
 * **Mecanismo:** En `verdict_of()`, si una puerta devuelve `PASS` sin declarar `Scope`, la corrida se marca como `INCONCLUSIVE` en el texto del informe JSON. Sin embargo, `cmd_verify()` en `refuto.py` evalúa `statuses = {r.status for r in results}` sin filtrar las puertas sin scope, asigna `estado = PASS` y sale con código de proceso `0` (`EXIT_OK`).
 * **Impacto:** Un pipeline CI desatendido recibe código de éxito `0` sobre una corrida que el informe interno declara `NO INTEGRABLE`.
 

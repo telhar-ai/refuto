@@ -54,7 +54,7 @@ Estandarizar el protocolo **Refuto Wire Protocol v1** basado en mensajes JSON-RP
 - **Nivel Epistémico**: E4 (reproducido y verificado empíricamente)
 
 ### Contexto
-En la implementación actual (`refuto.py:1206-1223`), el comando `cmd_verify` agrega los estados de las compuertas directamente desde `r.status`. Cuando una compuerta emite `PASS` pero `verdict_of()` en `core/evidence.py:660` la reclasifica como `INCONCLUSIVE` por falta de ámbito (`sin_prueba`), la CLI imprime el texto `"NO INTEGRABLE"` pero asigna `estado = PASS` y finaliza con código de salida `0`. Esto permitiría que un script de despliegue (`refuto verify && deploy`) admita código sin verificar.
+En la implementación actual (`refuto.py:1206-1223`), el comando `cmd_verify` agrega los estados de las compuertas directamente desde `r.status`. Cuando una compuerta emite `PASS` pero `verdict_of()` en `core/evidence.py::verdict_of` la reclasifica como `INCONCLUSIVE` por falta de ámbito (`sin_prueba`), la CLI imprime el texto `"NO INTEGRABLE"` pero asigna `estado = PASS` y finaliza con código de salida `0`. Esto permitiría que un script de despliegue (`refuto verify && deploy`) admita código sin verificar.
 
 ### Decisión
 Modificar `cmd_verify` para que el código de salida de la CLI refleje estrictamente el veredicto consolidado de `verdict_of()`. Si existen compuertas marcadas como `sin_prueba` o el veredicto es `INCONCLUSIVE`, el comando debe:
