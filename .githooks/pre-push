@@ -66,6 +66,10 @@ if [ "${HARNESS_SIN_PREFLIGHT:-0}" = "1" ]; then
 fi
 
 printf '\n  preflight antes de empujar (omítalo con HARNESS_SIN_PREFLIGHT=1)\n' >&2
+# Git exporta GIT_DIR y compañía al hook. Desde un WORKTREE apuntan a la configuración
+# COMPARTIDA y las pruebas que crean repositorios temporales la reescribían
+# (core.bare=true, user.name=prueba, ramas): se quitan antes de lanzar nada.
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 if ! python3 "$RAIZ/scripts/preflight.py" >&2; then
     cat >&2 <<'EOF'
 

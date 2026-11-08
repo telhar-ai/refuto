@@ -565,6 +565,10 @@ def _ultimas(texto: str, n: int) -> str:
 
 def main(argv=None) -> int:
     force_utf8_io()
+    from core import entorno_git  # noqa: PLC0415 — antes de lanzar ninguna prueba
+    quitadas = entorno_git.limpiar()
+    if quitadas:
+        print(f"  · entorno git heredado retirado: {', '.join(quitadas)}", file=sys.stderr)
     ap = argparse.ArgumentParser(prog="preflight",
                                  description="todo lo que hay que poder afirmar antes de empujar")
     ap.add_argument("--json", action="store_true",
