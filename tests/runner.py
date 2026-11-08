@@ -14,6 +14,9 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from core import entorno_git  # noqa: E402 — antes de que ninguna prueba lance git
+entorno_git.limpiar()
 SUITES = ("unit", "contract", "selftest", "adversarial")
 CATEGORIES = ("PASS", "FAIL", "ERROR", "XPASS", "XFAIL", "SKIP", "UNKNOWN")
 
