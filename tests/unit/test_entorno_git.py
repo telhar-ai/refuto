@@ -7,10 +7,11 @@ import tempfile
 import unittest
 
 from core import entorno_git
+from core.proc import TEXT_IO
 
 
 def _git(*a, cwd, env):
-    return subprocess.run(["git", *a], cwd=cwd, env=env, capture_output=True, text=True)
+    return subprocess.run(["git", *a], cwd=cwd, env=env, capture_output=True, **TEXT_IO)
 
 
 class EntornoGitHeredado(unittest.TestCase):

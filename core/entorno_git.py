@@ -12,6 +12,8 @@ import os
 import subprocess  # nosec B404 — consultar a git su propia lista
 from collections.abc import MutableMapping
 
+from core.proc import TEXT_IO
+
 # Respaldo si `git` no responde: la salida de `git rev-parse --local-env-vars` (git 2.5x).
 _RESPALDO = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
@@ -25,7 +27,7 @@ _RESPALDO = (
 def variables_locales() -> tuple[str, ...]:
     try:
         p = subprocess.run(["git", "rev-parse", "--local-env-vars"],  # nosec B603,B607
-                           capture_output=True, text=True, timeout=10, cwd="/")
+                           capture_output=True, **TEXT_IO, timeout=10, cwd="/")
         vs = tuple(v for v in p.stdout.split() if v.startswith("GIT_"))
         return tuple(sorted(set(vs) | set(_RESPALDO)))
     except (OSError, subprocess.SubprocessError):
