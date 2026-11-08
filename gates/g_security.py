@@ -61,7 +61,8 @@ def run(ctx) -> Result:
 
     if shutil.which("gitleaks"):
         out = _run_json(["gitleaks", "detect", "--no-git", "--no-banner", "--report-format", "json",
-                         "--report-path", "-", "-s", str(ctx.workspace)])
+                         "--report-path", "-", "-s", str(ctx.workspace)],
+                        timeout=_limite("gitleaks"))
         if out["ok"]:
             n = len(out["data"] or [])
             observations.append(f"gitleaks: {n} hallazgos")
@@ -82,7 +83,8 @@ def run(ctx) -> Result:
     # 2 · Inventario de dependencias (SBOM).
     sbom_path = ctx.workspace / ".harness" / "evidence" / "sbom.json"
     if shutil.which("syft"):
-        out = _run_json(["syft", "scan", f"dir:{ctx.workspace}", "-o", "syft-json"])
+        out = _run_json(["syft", "scan", f"dir:{ctx.workspace}", "-o", "syft-json"],
+                        timeout=_limite("syft"))
         if out["ok"] and out["data"]:
             from core.model import write_json
             write_json(sbom_path, out["data"])
@@ -106,7 +108,7 @@ def run(ctx) -> Result:
     # 3 · Vulnerabilidades.
     if shutil.which("trivy"):
         out = _run_json(["trivy", "fs", "--skip-db-update", "--quiet", "--format", "json", "--severity",
-                         "CRITICAL,HIGH", str(ctx.workspace)])
+                         "CRITICAL,HIGH", str(ctx.workspace)], timeout=_limite("trivy"))
         if out["ok"]:
             crit = high = 0
             for res in (out["data"] or {}).get("Results", []):
@@ -211,6 +213,24 @@ def _scan_secrets(root: Path) -> tuple[int, int, list]:
                     continue
                 hits.append((str(p.relative_to(root)), text.count("\n", 0, match.start()) + 1, ["PRIVKEY"]))
     return scanned, ilegibles, hits
+
+
+def _limite(herramienta: str) -> int:
+    """Segundos para una herramienta. `REFUTO_TIMEOUT_<HERRAMIENTA>_S` gana sobre
+    `REFUTO_TOOL_TIMEOUT_S`; por omisión 300, el valor de siempre. Medido el
+    2026-11-08 en telhar (509 556 ficheros): syft y gitleaks se cortaban a 300 s y la
+    puerta quedaba NOT_EXECUTABLE. El límite lo fija el operador con su medida; aquí
+    no se cambia el valor. Un valor ilegible o <= 0 se ignora (no abre un límite
+    infinito por una errata)."""
+    import os
+    for clave in (f"REFUTO_TIMEOUT_{herramienta.upper()}_S", "REFUTO_TOOL_TIMEOUT_S"):
+        try:
+            v = int(os.environ.get(clave, ""))
+        except ValueError:
+            continue
+        if v > 0:
+            return v
+    return 300
 
 
 def _run_json(argv: list, timeout: int = 300, kind: str | None = None) -> dict:

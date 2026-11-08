@@ -103,3 +103,29 @@ class SecurityReports(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LimitePorHerramienta(unittest.TestCase):
+    """R16: el límite es configurable sin cambiar el valor por omisión."""
+
+    def test_omision_especifico_general_y_erratas(self):
+        import os
+        with patch.dict(os.environ, {}, clear=False):
+            for k in ("REFUTO_TIMEOUT_SYFT_S", "REFUTO_TOOL_TIMEOUT_S"):
+                os.environ.pop(k, None)
+            self.assertEqual(gate._limite("syft"), 300)
+            os.environ["REFUTO_TOOL_TIMEOUT_S"] = "900"
+            self.assertEqual(gate._limite("syft"), 900)
+            os.environ["REFUTO_TIMEOUT_SYFT_S"] = "1800"
+            self.assertEqual(gate._limite("syft"), 1800)
+            self.assertEqual(gate._limite("trivy"), 900)
+            for errata in ("0", "-5", "mil", ""):
+                os.environ["REFUTO_TIMEOUT_SYFT_S"] = errata
+                os.environ["REFUTO_TOOL_TIMEOUT_S"] = errata
+                self.assertEqual(gate._limite("syft"), 300, errata)
+
+    def test_un_corte_sigue_siendo_no_ejecutable(self):
+        out = gate._run_json([sys.executable, "-c", "import time; time.sleep(5)"], kind="syft", timeout=1)
+        self.assertFalse(out["ok"])
+        self.assertIn("timed out", out["error"])
+
