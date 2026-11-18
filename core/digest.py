@@ -157,6 +157,39 @@ def _es_referencia(valor: str) -> bool:
     return not entrecomillado and bool(_NOMBRE.search(v))
 
 
+def _mapas_de_informes(text: str) -> list[tuple[int, int]]:
+    """Sólo valores completos del contrato público SECURITY_GATE_REPORTS.
+
+    No exime claves genéricas ni cadenas parcialmente válidas. Las pruebas de
+    credencial emitida se siguen buscando en TODO el texto, también aquí.
+    """
+    patron = re.compile(
+        r'''\bSECURITY_GATE_REPORTS["']?\s*[:=]\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`]+))''')
+    tramos = []
+    for m in patron.finditer(text):
+        grupo = next(i for i in (1, 2, 3) if m.group(i) is not None)
+        valor = m.group(grupo)
+        vistos = set()
+        valido = True
+        for entrada in valor.split(","):
+            slot, separador, informe = entrada.partition("=")
+            partes = informe.split(":")
+            if not separador or len(partes) != 2:
+                valido = False
+                break
+            formato, ruta = partes
+            if (slot not in {"sast", "secrets", "dependencies"} or slot in vistos
+                    or formato not in {"gitlab", "semgrep", "gitleaks", "trivy"}
+                    or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.json", ruta)
+                    or any(p in {".", ".."} for p in ruta.split("/"))):
+                valido = False
+                break
+            vistos.add(slot)
+        if valido and vistos:
+            tramos.append(m.span(grupo))
+    return tramos
+
+
 def classify(text: str) -> tuple[list[str], list[str]]:
     """Devuelve (pruebas, indicios). Es lo que mira la política para decidir.
 
@@ -167,7 +200,10 @@ def classify(text: str) -> tuple[list[str], list[str]]:
     pruebas = [label for label, pat in _PATTERNS
                if label in CIERTAS and pat.search(text)]
     indicios: list[str] = []
+    informes = _mapas_de_informes(text)
     for m in _ASIGNADO.finditer(text):
+        if any(inicio <= m.start() and m.end() <= fin for inicio, fin in informes):
+            continue
         reference = _es_referencia(m.group("v"))
         tail = text[m.end():].strip()
         # A reference prefix cannot hide a literal fallback or concatenation.
