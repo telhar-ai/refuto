@@ -26,9 +26,12 @@ from pathlib import Path
 
 from core.guard import normalize
 from core.proc import TEXT_IO
+from tests.fixtures import PEM_SINTETICA
 
 RAIZ = Path(__file__).resolve().parents[2]
-CLAVE = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY-----"
+# Forma de clave privada, armada en `tests/fixtures` para que el escáner del propio
+# repositorio (G-SECURITY) no la lea como credencial del árbol.
+CLAVE = PEM_SINTETICA
 
 
 def _decidir(carga: dict) -> int:
