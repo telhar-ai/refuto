@@ -100,8 +100,20 @@ def hechos(payload: dict) -> tuple[str, list]:
             args = json.loads(args)
         except ValueError:
             args = {}
+    if not isinstance(args, dict):
+        args = {}
     base = {"runtime": "antigravity", "tool": nombre, "path": "", "content": "",
             "command": "", "cwd": espacio(payload), "structured_reply": False}
+    if nombre == "read_file":
+        # La lectura nativa nueva tiene un canal propio: no es una escritura,
+        # pero tampoco una exención de los controles sobre credenciales.
+        claves = ("file_path", "filePath", "path", "AbsolutePath")
+        rutas = [args[k] for k in claves if isinstance(args.get(k), str)
+                 and args[k].strip()]
+        ilegibles = [k for k in claves if k in args and
+                     (not isinstance(args[k], str) or not args[k].strip())]
+        return nombre, [dict(base, read_paths=rutas,
+                             campos_ilegibles=ilegibles)]
     if nombre in LECTURAS:
         return nombre, []
     if nombre in ORDENES:

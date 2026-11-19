@@ -367,6 +367,23 @@ def _capacidades(rol: str) -> tuple:
         return ()
 
 
+def _secretos_de_lectura(policy: Policy, workspace: Path, rutas):
+    """Evalúa el nombre original y su destino real, incluidos enlaces simbólicos."""
+    from core.policy import _lecturas_secretas
+    nombres = set()
+    for ruta in rutas:
+        nombres.add(ruta)
+        p = Path(ruta).expanduser()
+        if not p.is_absolute():
+            p = workspace / p
+        try:
+            nombres.add(str(p.resolve()))
+        except (OSError, RuntimeError, ValueError):
+            # No resolver un enlace no concede permiso de lectura.
+            return [(ruta, "ruta-no-resuelta")]
+    return _lecturas_secretas(policy, workspace, nombres)
+
+
 def evaluate(policy: Policy, workspace: Path, fact: dict):
     """Aplica la política al hecho normalizado.
 
@@ -385,6 +402,23 @@ def evaluate(policy: Policy, workspace: Path, fact: dict):
     from core.policy import Decision
 
     decisiones = []
+    if "read_paths" in fact:
+        rutas = fact["read_paths"]
+        if not isinstance(rutas, list) or not rutas or any(
+                not isinstance(r, str) or not r.strip() for r in rutas):
+            decisiones.append((Decision(ASK, rule="lectura-sin-ruta",
+                reason="la lectura no trae una ruta legible; debe resolverla una persona"),
+                "read"))
+        else:
+            secretos = _secretos_de_lectura(policy, workspace, rutas)
+            if secretos:
+                ruta, patron = secretos[0]
+                decisiones.append((Decision(ASK, rule="lectura-secreta",
+                    reason=f"la lectura de {ruta} coincide con {patron}; requiere una persona"),
+                    "read"))
+            else:
+                decisiones.append((Decision(ALLOW, reason="lectura de rutas sin credenciales detectadas"),
+                                   "read"))
     # ── un sobre de `apply_patch` NO es una orden de consola ─────────────────────────
     #
     # Su `command` es el sobre entero: directivas y contenido del fichero. Analizarlo con la
@@ -528,6 +562,10 @@ def _decidir_capacidad(policy: Policy, workspace: Path, fact: dict):
 
     rutas: list = []
     lecturas: tuple = ()
+    explicitas = fact.get("read_paths")
+    if isinstance(explicitas, list) and explicitas and all(
+            isinstance(r, str) and r.strip() for r in explicitas):
+        lecturas = tuple(_secretos_de_lectura(policy, workspace, explicitas))
     if fact.get("path"):
         rutas.append(fact["path"])
     if fact.get("command"):
@@ -535,7 +573,7 @@ def _decidir_capacidad(policy: Policy, workspace: Path, fact: dict):
             from core.effects import efectos
             ef = efectos(fact["command"])
             rutas += sorted(ef.escrituras)
-            lecturas = tuple(_lecturas_secretas(policy, workspace, ef.lecturas))
+            lecturas += tuple(_lecturas_secretas(policy, workspace, ef.lecturas))
         except Exception:                                               # noqa: BLE001
             pass        # no poder derivar efectos no concede nada: sólo deja de añadir motivos
 
@@ -574,6 +612,9 @@ def digest_entrada(fact: dict) -> str:
     """
     material = "\u0000".join(str(fact.get(k) or "") for k in
                              ("runtime", "tool", "path", "command", "content"))
+    if "read_paths" in fact:
+        material += "\u0000read_paths\u0000" + json.dumps(
+            fact["read_paths"], ensure_ascii=True, separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()[:16]
 
 
@@ -599,7 +640,9 @@ def _emit_event(workspace: Path, fact: dict, decision, kind: str,
             "runtime": fact["runtime"],
             "tool": fact["tool"],
             "operation": kind,
-            "target": fact["path"] or fact["command"],
+            "target": fact["path"] or fact["command"] or (
+                json.dumps(fact["read_paths"], ensure_ascii=True)
+                if "read_paths" in fact else ""),
             "outcome": decision.outcome,
             "rule": decision.rule,
             "reason": decision.reason,
