@@ -65,7 +65,9 @@ _ESCRITURA = {
     # hace que `evaluate` le exija una ruta en vez de aprobarla por no reconocerla.
     "codex": ("apply_patch", "Write", "Edit", "MultiEdit", "NotebookEdit"),
     "claude": ("Write", "Edit", "MultiEdit", "NotebookEdit"),
-    "kiro": ("fs_write", "fsWrite"),
+    # Kiro CLI V3 (medido 3.5.0, 2026-11-19): `fs_write` trae `text`; `str_replace` edita en
+    # sitio con `newStr`. El borrado no tiene herramienta propia: va por `execute_bash`.
+    "kiro": ("fs_write", "fsWrite", "str_replace", "strReplace", "fsReplace", "fsAppend"),
     "gemini": ("write_file", "replace", "edit"),
     "opencode": ("edit", "write"),
 }
@@ -103,7 +105,8 @@ _SHAPES = {
         "tool": ("tool_name", "toolName", "name"),
         "path": ("tool_input.path", "toolInput.path", "input.path", "path", "arguments.path"),
         "content": ("tool_input.content", "toolInput.content", "input.content", "content",
-                    "arguments.content", "tool_input.file_text", "arguments.file_text"),
+                    "arguments.content", "tool_input.file_text", "arguments.file_text",
+                    "tool_input.text", "tool_input.newStr"),
         "command": ("tool_input.command", "toolInput.command", "input.command", "command"),
         "cwd": ("cwd", "workspace"),
         "structured": False,

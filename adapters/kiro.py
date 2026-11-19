@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Adapter de Kiro CLI. Verificado contra kiro-cli 2.20.0 el 2026-08-27.
+"""Adapter de Kiro CLI. Verificado contra kiro-cli 2.20.0 el 2026-08-27; motor v3 medido
+contra kiro-cli 3.5.0 el 2026-11-19.
 
 Kiro habla ACP (`kiro-cli acp`) y su `--output-format stream-json` está documentado en el
 propio `--help` como «the run's ACP events as JSON Lines». Es el agente cuyo modelo de fases
@@ -15,7 +16,8 @@ from pathlib import Path
 from adapters.base import AgentSpec
 
 #: Rutas que el propio agente protege. Vocabulario de herramienta de Kiro CLI (motor v2).
-KIRO_WRITE_TOOLS = ("fs_write",)
+#: V3 (3.5.0) añade `str_replace` para edición en sitio.
+KIRO_WRITE_TOOLS = ("fs_write", "str_replace")
 
 
 class KiroAdapter(AgentSpec):
@@ -61,7 +63,7 @@ class KiroAdapter(AgentSpec):
     def run_argv(self, *, prompt_file: Path, allow_tools: list, effort: str,
                  headless: bool = True, resume: bool = False,
                  require_mcp: bool = False, budget_usd: float | None = None) -> list:
-        argv = [self.binary, "chat", "--agent-engine", "v2", "--effort", effort]
+        argv = [self.binary, "chat", "--agent-engine", "v3", "--effort", effort]
         if headless:
             argv += ["--no-interactive", "--output-format", "stream-json"]
         if resume:
