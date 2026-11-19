@@ -522,6 +522,8 @@ def _guard_estado(workspace: Path, runtime: str) -> tuple[list, list, bool]:
 
     if runtime == "kiro":
         rep = wire_audit(workspace)
+        if rep.get("v3", {}).get("wired"):
+            return bloqueos, avisos, bool(bloqueos)
         if not rep["agents"]:
             # Cero agentes NO es «todo enganchado». El guardián de Kiro vive dentro de los
             # ficheros de `.kiro/agents/`: sin ninguno, no hay dónde ponerlo y la sesión
@@ -1107,7 +1109,7 @@ def _argv_for(runtime: str, workspace: Path, *, brief_path: Path, model: str,
         # kiro-cli chat sólo acepta UN posicional [INPUT]; si el usuario añade una pregunta
         # (en `extra`), se funde con el informe en ese único INPUT en vez de emitir un segundo
         # posicional —que kiro-cli rechaza con «unexpected argument».
-        argv = ["kiro-cli", "chat", "--agent-engine", "v2"]
+        argv = ["kiro-cli", "chat", "--agent-engine", "v3"]
         if role_id:
             argv += ["--agent", role_id]
         if resume:

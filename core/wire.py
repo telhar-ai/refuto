@@ -232,10 +232,12 @@ def wire_kiro_agents(workspace: Path, *, harness_root: Path, dry_run: bool = Fal
     """
     out: list = []
     agents_dir = workspace / ".kiro" / "agents"
-    if not agents_dir.is_dir():
-        return [WireResult(str(agents_dir), "skipped", "no hay agentes de Kiro en este espacio")]
-
     out += _instalar_lanzador(workspace, harness_root, runtime="kiro", dry_run=dry_run)
+    out += wire_kiro_hooks(workspace, dry_run=dry_run)
+    if not agents_dir.is_dir():
+        out.append(WireResult(str(agents_dir), "skipped", "no hay agentes de Kiro en este espacio"))
+        return out
+
     command = launcher.hook_command(workspace, runtime="kiro")
     for path in sorted(agents_dir.glob("*.json")):
         try:
@@ -244,6 +246,13 @@ def wire_kiro_agents(workspace: Path, *, harness_root: Path, dry_run: bool = Fal
             out.append(WireResult(str(path), "skipped", f"ilegible: {exc}"))
             continue
 
+        if isinstance(doc.get("hooks"), list):
+            # Perfil V3: los ganchos son un array PascalCase. No se reescribe el perfil: el
+            # guardián vive en `.kiro/hooks/harness-guard.json`, que V3 carga para TODA sesión
+            # del espacio, con este agente o con cualquier otro.
+            out.append(WireResult(str(path.relative_to(workspace)), "skipped",
+                                  f"perfil V3: cubierto por {KIRO_V3_HOOK_FILE}"))
+            continue
         hooks = doc.setdefault("hooks", {})
         pre = hooks.setdefault("preToolUse", [])
         previos = [h for h in pre if _is_guard_hook(h)]
@@ -574,11 +583,67 @@ def audit_antigravity(workspace: Path) -> dict:
     return {"wired": True, "reason": "PreToolUse (todas las herramientas) y PreInvocation"}
 
 
+#: Kiro CLI V3 (3.0.0+) y el IDE 1.x leen ganchos standalone de `.kiro/hooks/*.json` en TODA
+#: sesión del espacio, sin depender del agente activo. Medido el 2026-11-19 con kiro-cli 3.5.0:
+#: un `PreToolUse` con matcher `*` que sale con 2 bloqueó `fs_write` y `execute_bash`, también
+#: con `--trust-all-tools`. Por eso el matcher es `*`: la clasificación por capacidad se hace
+#: dentro del guardián, no en el nombre de la herramienta, y un renombre no abre un hueco.
+KIRO_V3_HOOK_FILE = ".kiro/hooks/harness-guard.json"
+
+
+def _kiro_v3_hook_doc(workspace: Path) -> dict:
+    command = launcher.hook_command(workspace, runtime="kiro")
+    return {
+        "version": "v1",
+        "_generado": f"{MARK}: refuto policy wire — no editar; se sobrescribe",
+        "hooks": [
+            {"name": "harness-guard", "description": "Control preventivo de refuto (todas las herramientas).",
+             "trigger": "PreToolUse", "matcher": "*",
+             "action": {"type": "command", "command": command}, "timeout": 30},
+            {"name": "harness-guard-post", "description": "Registro del resultado en el diario de refuto.",
+             "trigger": "PostToolUse", "matcher": "*",
+             "action": {"type": "command", "command": f"{command} --post"}, "timeout": 30},
+        ],
+    }
+
+
+def wire_kiro_hooks(workspace: Path, *, dry_run: bool = False) -> list:
+    path = workspace / KIRO_V3_HOOK_FILE
+    doc = _kiro_v3_hook_doc(workspace)
+    texto = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    if path.is_file() and path.read_text(encoding="utf-8") == texto:
+        return [WireResult(KIRO_V3_HOOK_FILE, "already")]
+    accion = "upgraded" if path.is_file() else "wired"
+    if dry_run:
+        return [WireResult(KIRO_V3_HOOK_FILE, accion, "(simulación: no se escribió)")]
+    if path.is_file():
+        _backup(workspace, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(texto, encoding="utf-8", newline="\n")
+    return [WireResult(KIRO_V3_HOOK_FILE, accion)]
+
+
+def audit_kiro_v3(workspace: Path) -> dict:
+    """¿Hay gancho standalone V3 del guardián, sobre todas las herramientas y activo?"""
+    path = workspace / KIRO_V3_HOOK_FILE
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"wired": False, "reason": f"falta {KIRO_V3_HOOK_FILE}"}
+    for h in doc.get("hooks") or []:
+        if (h.get("trigger") == "PreToolUse" and h.get("enabled", True) is not False
+                and h.get("matcher", "*") in ("*", "")
+                and _is_guard_hook(h.get("action") or {})):
+            return {"wired": True, "reason": f"{KIRO_V3_HOOK_FILE}: PreToolUse sobre todas las herramientas"}
+    return {"wired": False, "reason": f"{KIRO_V3_HOOK_FILE} no tiene PreToolUse `*` del guardián activo"}
+
+
 def audit(workspace: Path) -> dict:
     """¿Está el guardián enganchado en la ruta del CLI? Sin esto, H-03 vuelve en silencio."""
     agents_dir = workspace / ".kiro" / "agents"
     total = wired = 0
     detail = {}
+    v3 = audit_kiro_v3(workspace)
     for path in sorted(agents_dir.glob("*.json")) if agents_dir.is_dir() else []:
         total += 1
         try:
@@ -586,8 +651,9 @@ def audit(workspace: Path) -> dict:
         except (OSError, ValueError):
             detail[path.name] = "ilegible"
             continue
-        pre = (doc.get("hooks") or {}).get("preToolUse") or []
-        has = any(_is_guard_hook(h) for h in pre)
+        hooks = doc.get("hooks")
+        pre = (hooks.get("preToolUse") or []) if isinstance(hooks, dict) else []
+        has = any(_is_guard_hook(h) for h in pre) or v3["wired"]
         wired += bool(has)
-        detail[path.name] = "enganchado" if has else "SIN GUARDIÁN en la ruta del CLI"
-    return {"agents": total, "wired": wired, "detail": detail}
+        detail[path.name] = ("enganchado" if has else "SIN GUARDIÁN en la ruta del CLI")
+    return {"agents": total, "wired": wired, "detail": detail, "v3": v3}

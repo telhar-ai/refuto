@@ -696,7 +696,7 @@ def cmd_install(opts) -> int:
     # 4 · lanzador y ganchos
     motor = _motor_para_lanzadores(opts)
     resultados = []
-    if "kiro" in detectados and (ws / ".kiro" / "agents").is_dir():
+    if "kiro" in detectados and (ws / ".kiro").is_dir():
         resultados += wire.wire_kiro_agents(ws, harness_root=motor)
     if "claude" in detectados:
         resultados += wire.wire_claude(ws, harness_root=motor)
@@ -1854,7 +1854,9 @@ def cmd_policy(opts) -> int:
         from core import wire
         if opts.action == "audit":
             rep = wire.audit(ws)
-            print(f"\n  Kiro · guardián en la ruta del CLI: "
+            v3m = R.paint("✓", "32") if rep["v3"]["wired"] else R.paint("✗", "31")
+            print(f"\n  Kiro V3 · {v3m} {rep['v3']['reason']}")
+            print(f"  Kiro · guardián en la ruta del CLI: "
                   f"{rep['wired']}/{rep['agents']} agentes")
             for name, state in sorted(rep["detail"].items()):
                 mark = R.paint("✓", "32") if state == "enganchado" else R.paint("✗", "31")
@@ -1869,7 +1871,7 @@ def cmd_policy(opts) -> int:
             print(f"  Antigravity · {mark} {ag['reason']}"
                   + ("" if ag_usado else R.dim("  (sin .agents/: no se exige)")))
             print()
-            ok_kiro = (not rep["agents"]) or rep["wired"] == rep["agents"]
+            ok_kiro = rep["v3"]["wired"] or (not rep["agents"]) or rep["wired"] == rep["agents"]
             ok_ag = ag["wired"] or not ag_usado
             return EXIT_OK if ok_kiro and cl["wired"] and ok_ag else EXIT_FAIL
         if opts.action == "unwire":
