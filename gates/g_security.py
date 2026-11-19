@@ -112,6 +112,10 @@ def run(ctx) -> Result:
         if out["ok"]:
             crit = high = 0
             for res in (out["data"] or {}).get("Results", []):
+                for secret in res.get("Secrets") or []:
+                    findings.append(Finding(res.get("Target", "?"),
+                                            f"trivy secret: {secret.get('RuleID')}",
+                                            int(secret.get("StartLine") or 0)))
                 for v in res.get("Vulnerabilities") or []:
                     if v.get("Severity") == "CRITICAL":
                         crit += 1
@@ -285,6 +289,12 @@ def _valid_tool_report(tool: str, data) -> bool:
             and isinstance(data.get("Results"), list)
             and all(isinstance(r, dict) and string(r.get("Target"))
                 and isinstance(r.get("Vulnerabilities", []), (list, type(None)))
+                # Los secretos de Trivy se convierten en hallazgos (run): cada uno necesita
+                # RuleID y una línea entera, o el hallazgo no se puede citar.
+                and isinstance(r.get("Secrets", []), (list, type(None)))
+                and all(isinstance(x, dict) and string(x.get("RuleID"))
+                        and type(x.get("StartLine", 0)) is int
+                        for x in (r.get("Secrets") or []))
                 and all(isinstance(v, dict) and all(string(v.get(k)) for k in ("VulnerabilityID", "PkgName", "Severity"))
                     and v["Severity"] in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
                     for v in (r.get("Vulnerabilities") or [])) for r in data["Results"]))

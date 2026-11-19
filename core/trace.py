@@ -34,6 +34,12 @@ from core.proc import TEXT_IO
 REQ_ID = re.compile(r"\b(REQ|RF|RNF)-(\d{1,4})\b")
 STORY_ID = re.compile(r"\b(HU|US)-(\d{1,4})\b")
 ANY_ID = re.compile(r"\b(REQ|RF|RNF|HU|US)-(\d{1,4})\b")
+# Maximal numeric tokens must be classified before extracting canonical IDs.
+# Otherwise an opaque audit value such as namespace:REQ-2026-001 becomes a
+# fictitious requirement for the year. Canonical references after ':' still
+# count, including unknown references: a namespace is not an exemption.
+ID_TOKEN = re.compile(r"\b(?:REQ|RF|RNF|HU|US)-\d+(?:-\d+)*\b")
+QUALIFIER = re.compile(r"[\w.-]+:$")
 
 TEXT_EXT = {".md", ".txt", ".rst", ".adoc"}
 CODE_EXT = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".kt", ".go", ".rs", ".rb",
@@ -76,6 +82,9 @@ class TraceGraph:
     links: list = field(default_factory=list)
     requirements: set = field(default_factory=set)
     stories: set = field(default_factory=set)
+    qualified_identifiers: list = field(default_factory=list)
+    malformed_identifiers: list = field(default_factory=list)
+    template_identifiers: list = field(default_factory=list)
 
     def by_requirement(self) -> dict:
         out: dict = defaultdict(lambda: defaultdict(list))
@@ -120,12 +129,77 @@ class TraceGraph:
             "orphans": self.orphan_requirements(),
             "untested": self.untested_requirements(),
             "phantom_citations": self.phantom_citations(),
+            "qualified_identifiers": self.qualified_identifiers,
+            "malformed_identifiers": self.malformed_identifiers,
+            "template_identifiers": self.template_identifiers,
+            "assurance": "structural citations only; test behavior is not evaluated",
+            "requirement_identity": "nearest repository/worktree path plus local identifier; workspace root keeps local IDs",
         }
+
+
+def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int,
+                namespace: str = "") -> None:
+    for match in ID_TOKEN.finditer(line):
+        rid = match.group(0)
+        # Numeric families are examples, not a declaration of their numeric prefix.
+        # Keep the complete token and its source in the graph instead of losing it.
+        suffix = re.match(r"#{2,}\w*", line[match.end():])
+        if suffix:
+            entry = {"identifier": rid + suffix.group(0),
+                "where": where, "line": number, "namespace": namespace,
+                "category": "EXAMPLE", "reason": "explicit numeric identifier family"}
+            if suffix.group(0).endswith('#'):
+                g.template_identifiers.append(entry)
+            else:
+                entry.update(category="BROKEN", reason="ambiguous suffix after numeric family")
+                g.malformed_identifiers.append(entry)
+            continue
+        if not ANY_ID.fullmatch(rid):
+            qualifier = QUALIFIER.search(line[:match.start()])
+            entry = {"identifier": (qualifier.group(0) if qualifier else "") + rid,
+                     "where": where, "line": number}
+            # Qualified values outside the canonical ID grammar are metadata,
+            # retained explicitly rather than silently dropped from the scan.
+            target = g.qualified_identifiers if qualifier else g.malformed_identifiers
+            target.append(entry)
+            continue
+        key = f"{namespace}::{rid}" if namespace else rid
+        if kind == "requirement":
+            (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(key)
+        g.links.append(Link(key, kind, where, number, line.strip()[:120]))
+
+
+def _namespace(path: Path, workspace: Path, cache: dict) -> str:
+    """Repository/worktree paths are independent requirement scopes.
+
+    The workspace itself retains the single-repository ID format. A nested .git
+    file is a worktree boundary just as a .git directory is a repository boundary.
+    Never let a test in another tree redeem a requirement with the same short ID.
+    No files, declarations or citations are removed from the indexed universe.
+    """
+    directory, root = path.absolute().parent, workspace.absolute()
+    visited = []
+    while directory != root and directory != directory.parent:
+        if directory in cache:
+            namespace = cache[directory]
+            break
+        visited.append(directory)
+        if (directory / ".git").exists():
+            namespace = directory.relative_to(root).as_posix()
+            break
+        directory = directory.parent
+    else:
+        namespace = ""
+    for parent in visited:
+        cache[parent] = namespace
+    return namespace
 
 
 def _iter_files(root: Path):
     import os
-    for dirpath, dirnames, filenames in os.walk(root):
+    def unreadable(error):
+        raise error
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for name in filenames:
             yield Path(dirpath) / name
@@ -134,6 +208,7 @@ def _iter_files(root: Path):
 def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/requisitos.md",
                                                    "**/insumos/02-historias/*.md")) -> TraceGraph:
     g = TraceGraph()
+    namespaces = {}
 
     # 1 · qué requisitos EXISTEN. Se leen sólo de los documentos de especificación: un
     #     requisito nace en la especificación, no en el sitio donde alguien lo mencionó.
@@ -141,12 +216,10 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
         for path in workspace.glob(pattern):
             if not path.is_file() or any(p in SKIP_DIRS for p in path.parts):
                 continue
+            namespace = _namespace(path, workspace, namespaces)
             for n, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                for m in ANY_ID.finditer(line):
-                    rid = m.group(0)
-                    (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(rid)
-                    g.links.append(Link(rid, "requirement",
-                                        _rel(path, workspace), n, line.strip()[:120]))
+                _index_line(g, line, "requirement", _rel(path, workspace), n,
+                            namespace)
 
     # 2 · dónde se CITAN, y con qué papel.
     for path in _iter_files(workspace):
@@ -156,25 +229,30 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
             continue
         if any(path.match(p) for p in spec_globs) or FIXTURE_HINT.search(rel):
             continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+        # Unknown source contents cannot certify complete tracing. The gate runner
+        # converts this read failure to NOT_EXECUTABLE rather than a false PASS.
+        text = path.read_text(encoding="utf-8", errors="ignore")
         if "-" not in text:
             continue
         is_test = bool(TEST_HINT.search(rel))
         kind = ("test" if is_test else
                 "task" if path.name in ("tasks.md", "tareas.md", "plan.md") else
                 "criterion" if ext in TEXT_EXT else "code")
+        namespace = _namespace(path, workspace, namespaces)
         for n, line in enumerate(text.splitlines(), 1):
-            for m in ANY_ID.finditer(line):
-                g.links.append(Link(m.group(0), kind, rel, n, line.strip()[:120]))
+            _index_line(g, line, kind, rel, n, namespace)
     return g
 
 
 def commits_for(workspace: Path, requirement: str, *, limit: int = 20) -> list:
     """Commits que citan un requisito. Responde a «¿qué entrega contiene este cambio?»."""
     try:
+        if "::" in requirement:
+            namespace, requirement = requirement.rsplit("::", 1)
+            scoped = (workspace / namespace).resolve()
+            if not scoped.is_relative_to(workspace.resolve()):
+                return []
+            workspace = scoped
         p = subprocess.run(
             ["git", "-C", str(workspace), "log", f"--grep={requirement}", "--oneline",
              f"-{limit}"], capture_output=True, **TEXT_IO, timeout=30)
@@ -190,6 +268,8 @@ def answer(workspace: Path, requirement: str) -> dict:
     return {
         "requirement": requirement,
         "exists": requirement in g.requirements,
+        "scoped_candidates": sorted(r for r in g.requirements
+                                    if r.endswith("::" + requirement)),
         "declared_in": [f"{l.where}:{l.line}" for l in idx.get("requirement", [])],
         "implemented_by": [f"{l.where}:{l.line}" for l in idx.get("code", [])],
         "tested_by": [f"{l.where}:{l.line}" for l in idx.get("test", [])],
