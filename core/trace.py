@@ -34,6 +34,12 @@ from core.proc import TEXT_IO
 REQ_ID = re.compile(r"\b(REQ|RF|RNF)-(\d{1,4})\b")
 STORY_ID = re.compile(r"\b(HU|US)-(\d{1,4})\b")
 ANY_ID = re.compile(r"\b(REQ|RF|RNF|HU|US)-(\d{1,4})\b")
+# Maximal numeric tokens must be classified before extracting canonical IDs.
+# Otherwise an opaque audit value such as namespace:REQ-2026-001 becomes a
+# fictitious requirement for the year. Canonical references after ':' still
+# count, including unknown references: a namespace is not an exemption.
+ID_TOKEN = re.compile(r"\b(?:REQ|RF|RNF|HU|US)-\d+(?:-\d+)*\b")
+QUALIFIER = re.compile(r"[\w.-]+:$")
 
 TEXT_EXT = {".md", ".txt", ".rst", ".adoc"}
 CODE_EXT = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".kt", ".go", ".rs", ".rb",
@@ -76,6 +82,8 @@ class TraceGraph:
     links: list = field(default_factory=list)
     requirements: set = field(default_factory=set)
     stories: set = field(default_factory=set)
+    qualified_identifiers: list = field(default_factory=list)
+    malformed_identifiers: list = field(default_factory=list)
 
     def by_requirement(self) -> dict:
         out: dict = defaultdict(lambda: defaultdict(list))
@@ -120,7 +128,27 @@ class TraceGraph:
             "orphans": self.orphan_requirements(),
             "untested": self.untested_requirements(),
             "phantom_citations": self.phantom_citations(),
+            "qualified_identifiers": self.qualified_identifiers,
+            "malformed_identifiers": self.malformed_identifiers,
+            "assurance": "structural citations only; test behavior is not evaluated",
         }
+
+
+def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int) -> None:
+    for match in ID_TOKEN.finditer(line):
+        rid = match.group(0)
+        if not ANY_ID.fullmatch(rid):
+            qualifier = QUALIFIER.search(line[:match.start()])
+            entry = {"identifier": (qualifier.group(0) if qualifier else "") + rid,
+                     "where": where, "line": number}
+            # Qualified values outside the canonical ID grammar are metadata,
+            # retained explicitly rather than silently dropped from the scan.
+            target = g.qualified_identifiers if qualifier else g.malformed_identifiers
+            target.append(entry)
+            continue
+        if kind == "requirement":
+            (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(rid)
+        g.links.append(Link(rid, kind, where, number, line.strip()[:120]))
 
 
 def _iter_files(root: Path):
@@ -142,11 +170,7 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
             if not path.is_file() or any(p in SKIP_DIRS for p in path.parts):
                 continue
             for n, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                for m in ANY_ID.finditer(line):
-                    rid = m.group(0)
-                    (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(rid)
-                    g.links.append(Link(rid, "requirement",
-                                        _rel(path, workspace), n, line.strip()[:120]))
+                _index_line(g, line, "requirement", _rel(path, workspace), n)
 
     # 2 · dónde se CITAN, y con qué papel.
     for path in _iter_files(workspace):
@@ -167,8 +191,7 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
                 "task" if path.name in ("tasks.md", "tareas.md", "plan.md") else
                 "criterion" if ext in TEXT_EXT else "code")
         for n, line in enumerate(text.splitlines(), 1):
-            for m in ANY_ID.finditer(line):
-                g.links.append(Link(m.group(0), kind, rel, n, line.strip()[:120]))
+            _index_line(g, line, kind, rel, n)
     return g
 
 

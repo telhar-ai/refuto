@@ -29,6 +29,10 @@ def run(ctx) -> Result:
 
     doc = g.to_dict()
     findings = []
+    for entry in doc["malformed_identifiers"]:
+        findings.append(Finding(entry["where"],
+                                f"identificador no canónico {entry['identifier']}: "
+                                "no se puede atribuir cobertura a un prefijo", entry["line"]))
     for phantom in doc["phantom_citations"]:
         sites = [l for l in g.links if l.requirement == phantom][:4]
         for l in sites:
@@ -39,6 +43,9 @@ def run(ctx) -> Result:
                                               f"«está implementado» no se puede comprobar"))
 
     observations = []
+    if doc["qualified_identifiers"]:
+        observations.append(f"{len(doc['qualified_identifiers'])} identificadores cualificados "
+                            "no canónicos conservados como metadatos, no como requisitos")
     if doc["orphans"]:
         observations.append(f"{len(doc['orphans'])} requisitos sin código NI prueba: "
                             f"{', '.join(doc['orphans'][:8])}")
@@ -49,7 +56,8 @@ def run(ctx) -> Result:
     evidence = [Evidence(kind="computation", summary="cadena de trazabilidad",
                          excerpt=f"{len(doc['coverage'])} requisitos indexados")]
     scope = Scope(
-        examined=len(g.requirements) + len(g.links),
+        examined=(len(g.requirements) + len(g.links) + len(g.qualified_identifiers)
+                  + len(g.malformed_identifiers)),
         unknown=0,
         universe="requisitos indexados y citas encontradas en código/pruebas",
         declared=True,
