@@ -9,8 +9,15 @@ Contrato verificado en la documentación que el propio binario lleva embebida
     cwd           el directorio que contiene `hooks.json`
     PreToolUse    stdin  {"toolCall": {"name", "args"}, "workspacePaths": [...], "conversationId"}
                   stdout {"decision": allow|deny|ask|force_ask, "reason"}
+    PostToolUse   stdin  {"toolCall": {"id", "name", "args"}, "error"?: "..."}   stdout {}
     PreInvocation stdin  {"invocationNum", "conversationId", "workspacePaths", ...}
-                  stdout {"injectSteps": [{"ephemeralMessage": "..."}]}
+                  stdout {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}
+
+Revisado contra la versión 2.32.2 el 2026-11-19 (misma documentación embebida): ahí
+`ephemeralMessage` figura como «deprecated — use systemMessage» (se convierte en un mensaje
+de sistema oculto), `systemMessage` exige un OBJETO anidado y persiste en la trayectoria, y
+`PostToolUse` recibe el mismo `toolCall.id` que su `PreToolUse` más `error` si falló, y
+espera `{}` en stdout.
     claves        camelCase en la carga; los ARGUMENTOS de la herramienta van en PascalCase
                   (`TargetFile`, `CodeContent`, `CommandLine`)
 
@@ -199,8 +206,29 @@ def pre_invocacion(workspace: Path, payload: dict) -> str:
     nueva = registrar_sesion(workspace, "antigravity", str(payload.get("conversationId") or ""))
     if not nueva:
         return json.dumps({})
-    return json.dumps({"injectSteps": [{"ephemeralMessage": informe(workspace)}]},
+    # `systemMessage` anidado (2.32.2). `ephemeralMessage` sigue aceptándose pero está
+    # declarado obsoleto, y un mensaje que persiste en la trayectoria es justo lo que pide un
+    # informe que se inyecta una sola vez por conversación.
+    return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": informe(workspace)}}]},
                       ensure_ascii=False)
+
+
+def resultado_post(payload: dict) -> dict:
+    """PostToolUse → el resultado de la herramienta, en la forma del diario.
+
+    `ok` sólo es `False` si Antigravity trae `error`; sin `error` es `True`, porque el contrato
+    dice que `error` está presente cuando la herramienta falló. `tool_call_id` es el mismo que
+    vio el `PreToolUse`, que es lo que permite unir decisión y efecto.
+    """
+    llamada = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    error = payload.get("error")
+    return {
+        "tool": str(llamada.get("name") or ""),
+        "tool_call_id": str(llamada.get("id") or "") or None,
+        "session_id": str(payload.get("conversationId") or "") or None,
+        "ok": not bool(error),
+        "error": str(error or ""),
+    }
 
 
 def es_pre_invocacion(payload: dict) -> bool:

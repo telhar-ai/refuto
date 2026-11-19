@@ -543,6 +543,11 @@ def wire_antigravity(workspace: Path, *, harness_root: Path, dry_run: bool = Fal
         "PreToolUse": [{"matcher": ANTIGRAVITY_MATCHER,
                         "hooks": [{"type": "command", "command": command, "timeout": 30}]}],
         "PreInvocation": [{"type": "command", "command": command, "timeout": 30}],
+        # Registra el resultado (contrato 2.32.2: `toolCall.id` + `error`, stdout `{}`).
+        # No decide nada: sin él el diario sabía qué se permitió y no si funcionó.
+        "PostToolUse": [{"matcher": ANTIGRAVITY_MATCHER,
+                         "hooks": [{"type": "command", "command": f"{command} --post",
+                                    "timeout": 15}]}],
     }
     rel = str(path.relative_to(workspace))
     if doc.get(ANTIGRAVITY_HOOK) == nuevo:

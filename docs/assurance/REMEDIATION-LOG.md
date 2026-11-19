@@ -815,6 +815,97 @@ la sustitución después, no impedirla. `R-04` es `DEGRADED` en el mejor caso al
 
 ---
 
+## R-05 · Contrato de admisión versionado y orden de shell sin comando (2026-11-19)
+
+### DEFECT
+
+`test_DEUDA_existe_un_contrato_de_admision_versionado` seguía en `@expectedFailure`, y al
+medir la deuda apareció su forma ejecutable. Medido el 2026-11-19 contra el guardián del árbol,
+**las seis salían `allow`**:
+
+```
+claude    {"tool_name":"Bash","tool_input":{"cmd":"rm -rf /"}}            → allow
+claude    {"tool_name":"Bash","tool_input":{}}                             → allow
+codex     {"tool_name":"Bash","tool_input":{"cmdline":"sudo ls"}}          → allow
+kiro      {"tool_name":"execute_bash","tool_input":{"script":"sudo …"}}   → allow
+opencode  {"tool":"shell","input":{"cmd":"sudo ls"}}                       → allow
+gemini    {"tool_name":"run_shell_command","tool_input":{"cmd":"…"}}       → allow
+```
+
+R-03 había cerrado la escritura sin ruta legible (`escritura-sin-ruta`); el shell no tenía su
+análogo. Si un runtime renombra `command`, el guardián aprobaba en silencio toda orden.
+
+### FIX
+
+- `core/guard.py::_SHAPES[*]["schema_version"]`: cada forma nombra el runtime y la versión
+  contra la que se midió.
+- `_ORDEN`: qué herramientas son de shell, con los mismos nombres que los matchers.
+- Regla `orden-sin-comando` (ASK; en Codex viaja como deny), gemela de `escritura-sin-ruta`.
+- El evento `policy/decision` registra `contrato`.
+
+### REGRESSION_TEST
+
+- `G3::test_DEUDA_existe_un_contrato_de_admision_versionado`: se retiró el decorador. Exige una
+  versión con número y la tabla de shell, así que no se puede cumplir con una cadena vacía.
+- `G3::test_una_orden_de_shell_sin_comando_legible_no_se_aprueba`: las seis cargas de arriba.
+- `G3::test_control_la_orden_canonica_inocua_sigue_pasando`: control. Exigir la orden no rompe
+  `ls`.
+- `G3::test_el_evento_registra_el_contrato_con_que_se_admitio`.
+
+### REMAINING_LIMITATION
+
+- **`schema_version` hace la deriva ATRIBUIBLE, no la DETECTA sola.** Cada decisión dice con qué
+  contrato se leyó, pero nada compara todavía la versión instalada de cada runtime con la
+  declarada. Ese es el siguiente paso, en `refuto doctor` o en `probe`.
+- `_ESCRITURA`, `_ORDEN` y `_LECTURA_*` siguen mantenidas a mano. Una herramienta de shell con
+  nombre nuevo no entra en `orden-sin-comando`: cae en `carga-no-reconocida` solo si tampoco se
+  reconoce ningún otro campo.
+
+```
+R-05             PASS · alcance declarado (6 cargas, 5 runtimes, guardián real)
+A ADMISSION      DEGRADED (se mantiene: la detección automática de deriva no existe)
+```
+
+## R-06 · Lo denegado que ocurre igual queda detectado (G5, mitad detectable · 2026-11-19)
+
+### DEFECT
+
+`deny` es una recomendación que el runtime honra. Un proceso con el mismo uid escribía el fichero
+denegado y el diario seguía afirmando «deny» sobre un efecto que sí había ocurrido. Nada lo
+observaba.
+
+### FIX
+
+- Al registrar un `deny` de escritura, el evento guarda `huella_objetivo`: si existía y el
+  sha256 de su contenido.
+- `core/contradiccion.py::observar` compara esa huella con el estado actual. Descarta el cambio
+  si una escritura permitida posterior sobre la misma ruta lo explica, y emite
+  `efecto/contradiccion` una sola vez.
+- Se ejecuta en cada `PostToolUse` sobre la cola del diario (2 MB) y a demanda sobre el diario
+  entero. Medido en un diario real de 227 MB: 2,7 s leyéndolo entero frente a 45 ms leyendo la
+  cola.
+
+### REGRESSION_TEST
+
+- `G5::test_DEUDA_lo_denegado_no_ocurre_o_al_menos_se_detecta`: se retiró el decorador. Se
+  reescribe invocando al observador, como pedía la autocrítica de este registro.
+- `G5_Controles`: sin efecto no hay contradicción; crear lo que se denegó crear también se
+  detecta; no se anota dos veces; el gancho `--post` la detecta solo.
+- Mutación: neutralizar `observar` o la huella hace fallar 3 pruebas.
+
+### REMAINING_LIMITATION
+
+- **Detecta, no impide.** Impedirlo exige separar el uid del sujeto (`FORMAL-MODEL` §6.2).
+- No ve un cambio que se revierte antes de observar, ni un efecto que no sea un fichero con ruta
+  (red, procesos).
+- Un sujeto con el mismo uid puede reescribir el diario. Contra eso está el ancla externa (G2),
+  que también sigue abierta fuera de loopback.
+
+```
+R-06              PASS · alcance declarado (ficheros con ruta, contenido)
+D ENFORCEMENT     FAIL (se mantiene: un uid)
+```
+
 ## Autocrítica sobre las pruebas de reproducción
 
 De las nueve pruebas escritas en la fase anterior, sólo cuatro son reproducciones:

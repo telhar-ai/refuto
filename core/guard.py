@@ -74,6 +74,18 @@ _ESCRITURA = {
     "opencode": ("edit", "write", "patch", "apply_patch"),
 }
 
+#: Herramientas de SHELL por runtime: su orden es el dato que decide. Una de éstas sin orden
+#: legible no es una llamada inocua (G3, medido el 2026-11-19: `{"tool_name":"Bash",
+#: "tool_input":{"cmd":"rm -rf /"}}` salía `allow` en los cuatro runtimes). Mismos nombres que
+#: los matchers de cada adaptador; lo que no figure aquí no se exige.
+_ORDEN = {
+    "claude": ("Bash",),
+    "codex": ("Bash",),
+    "kiro": ("execute_bash", "executeBash"),
+    "gemini": ("run_shell_command",),
+    "opencode": ("shell", "bash"),
+}
+
 #: Herramientas cuyo argumento principal es un sobre de parche unificado y no una ruta suelta.
 _HERRAMIENTAS_SOBRE = {
     "codex": ("apply_patch",),
@@ -115,6 +127,9 @@ _SHAPES = {
     # `structured` describe la ENTRADA —si el runtime lee una respuesta en stdout— y ya no
     # elige la forma de la salida: eso lo hace el dialecto.
     "codex": {
+        # Contrato de admisión: con qué carga se midió esta forma (G3). Una deriva del
+        # runtime se detecta comparando contra ESTO; sin versión era indetectable.
+        "schema_version": "codex hooks PreToolUse (forma de Claude Code) · medido 0.166.0, 2026-10-30",
         "tool": ("tool_name",),
         "path": ("tool_input.file_path", "tool_input.path", "tool_input.notebook_path"),
         "content": ("tool_input.content", "tool_input.new_string", "tool_input.new_source"),
@@ -123,6 +138,9 @@ _SHAPES = {
         "structured": True,
     },
     "claude": {
+        # Contrato de admisión: con qué carga se midió esta forma (G3). Una deriva del
+        # runtime se detecta comparando contra ESTO; sin versión era indetectable.
+        "schema_version": "claude-code hooks PreToolUse (tool_name/tool_input) · medido 2.1.316, 2026-11-19",
         "tool": ("tool_name",),
         "path": ("tool_input.file_path", "tool_input.path", "tool_input.notebook_path"),
         "content": ("tool_input.content", "tool_input.new_string", "tool_input.new_source"),
@@ -131,6 +149,9 @@ _SHAPES = {
         "structured": True,
     },
     "kiro": {
+        # Contrato de admisión: con qué carga se midió esta forma (G3). Una deriva del
+        # runtime se detecta comparando contra ESTO; sin versión era indetectable.
+        "schema_version": "kiro-cli hooks v1 V3 (tool_name/tool_input; IDE fsWrite) · medido 3.5.0, 2026-11-19",
         "tool": ("tool_name", "toolName", "name"),
         "path": ("tool_input.path", "toolInput.path", "input.path", "path", "arguments.path"),
         "content": ("tool_input.content", "toolInput.content", "input.content", "content",
@@ -141,6 +162,9 @@ _SHAPES = {
         "structured": False,
     },
     "gemini": {
+        # Contrato de admisión: con qué carga se midió esta forma (G3). Una deriva del
+        # runtime se detecta comparando contra ESTO; sin versión era indetectable.
+        "schema_version": "gemini-cli hooks PreToolUse · adaptador verificado contra 0.55.1, 2026-08-27",
         "tool": ("tool_name", "toolName", "name"),
         "path": ("tool_input.file_path", "tool_input.absolute_path", "args.file_path",
                  "args.absolute_path", "path"),
@@ -153,6 +177,9 @@ _SHAPES = {
     # `ctx.tool.hook("execute.before")`) manda `{"tool","input":{"path","content"|
     # "oldString"/"newString"|"command"}}`. Se leen las dos.
     "opencode": {
+        # Contrato de admisión: con qué carga se midió esta forma (G3). Una deriva del
+        # runtime se detecta comparando contra ESTO; sin versión era indetectable.
+        "schema_version": "opencode plugin execute.before 2.x (tool/input) y 1.x (args) · medido 2.1.1, 2026-11-19",
         "tool": ("tool", "tool_name", "name"),
         "path": ("input.path", "input.filePath", "args.filePath", "args.path", "path"),
         "content": ("input.content", "input.newString", "args.content", "args.newString",
@@ -395,6 +422,8 @@ def normalize(runtime: str, payload: dict) -> dict:
         # cuya ruta viaja en una clave que `_SHAPES` no lista sale `allow` sin que nadie mire:
         # los campos que conocemos están ausentes —no ilegibles— y ausente es legítimo.
         "escribe": tool in _ESCRITURA.get(runtime, ()),
+        "ordena": tool in _ORDEN.get(runtime, ()),
+        "contrato": shape.get("schema_version", ""),
         "es_sobre": es_sobre,
         "tool": tool,
         "path": path_val,
@@ -564,6 +593,18 @@ def evaluate(policy: Policy, workspace: Path, fact: dict):
                    f"real con `--runtime {fact['runtime']}` y actualice el mapeo; hasta "
                    f"entonces lo decide una persona."), "shape"))
 
+    # La misma pregunta para el SHELL: una herramienta de orden declarada sin orden legible.
+    # `ASK` por el criterio de arriba (y de `carga-no-reconocida`): en Codex viaja como `deny`.
+    if fact.get("ordena") and not fact["command"] and not fact.get("campos_ilegibles"):
+        decisiones.append((Decision(
+            ASK, rule="orden-sin-comando",
+            reason=f"«{fact['tool']}» es una herramienta de shell de «{fact['runtime']}» y esta "
+                   f"carga no trae ninguna orden que `core.guard._SHAPES` sepa leer (contrato: "
+                   f"{fact.get('contrato') or 'sin versión'}). Una orden que no se pudo examinar "
+                   f"no es una orden inocua. Causa habitual: el runtime movió la orden a un "
+                   f"campo nuevo; compruebe la forma real con `--runtime {fact['runtime']}` y "
+                   f"actualice el mapeo. Hasta entonces lo decide una persona."), "shape"))
+
     if fact.get("campos_ilegibles"):
         cuales = ", ".join(fact["campos_ilegibles"])
         decisiones.append((Decision(
@@ -706,6 +747,15 @@ def _emit_event(workspace: Path, fact: dict, decision, kind: str,
             "outcome": decision.outcome,
             "rule": decision.rule,
             "reason": decision.reason,
+            # Con QUÉ contrato de admisión se leyó la carga (G3): sin esto, una decisión
+            # tomada sobre una forma que el runtime ya había cambiado era indistinguible de
+            # una tomada sobre la forma medida.
+            "contrato": fact.get("contrato", ""),
+            # G5: huella del destino de una escritura DENEGADA, para que `core.contradiccion`
+            # pueda detectar después que ocurrió igual. Sólo en `deny` con ruta: no cuesta nada
+            # en el camino feliz.
+            **({"huella_objetivo": _huella_destino(workspace, fact)}
+               if decision.outcome == DENY and fact.get("path") else {}),
             "euid": euid(),
             "sudo_user": os.environ.get("SUDO_USER", ""),
             # QUIÉN actuó. Sin esto el diario decía qué regla denegó y no a quién, así que
@@ -880,6 +930,25 @@ def resultado_de(payload: dict) -> dict:
     return out
 
 
+def _huella_destino(workspace: Path, fact: dict) -> dict:
+    from core.contradiccion import huella
+    p = Path(fact["path"])
+    return huella(p if p.is_absolute() else Path(workspace) / p)
+
+
+def _observar_contradicciones(workspace: Path) -> None:
+    """Tras cada herramienta: ¿ocurrió algo que se denegó? Nunca rompe la sesión."""
+    try:
+        from core.contradiccion import COLA_BYTES, observar
+        for c in observar(workspace, cola_bytes=COLA_BYTES):
+            print(f"harness-guard: CONTRADICCIÓN — se denegó escribir {c['target']} y el "
+                  f"destino cambió igual. Queda en el diario (efecto/contradiccion).",
+                  file=sys.stderr)
+    except Exception as exc:                                            # noqa: BLE001
+        print(f"harness-guard: no se pudo observar contradicciones ({type(exc).__name__}).",
+              file=sys.stderr)
+
+
 def _main_post(opts, raw: str) -> int:
     """`--post`: registra CÓMO acabó una operación. No decide, no bloquea, siempre sale 0.
 
@@ -925,6 +994,7 @@ def _main_post(opts, raw: str) -> int:
     except Exception as exc:                                            # noqa: BLE001
         print(f"harness-guard: no se pudo registrar el resultado ({type(exc).__name__}: {exc}).",
               file=sys.stderr)
+    _observar_contradicciones(workspace)
     return 0
 
 
@@ -959,6 +1029,8 @@ def main(argv: list | None = None) -> int:
     if opts.stdin and not sys.stdin.isatty():
         raw = sys.stdin.read()
     if opts.post:
+        if opts.runtime == "antigravity":
+            return _main_post_antigravity(opts, raw)
         return _main_post(opts, raw)
     payload: dict = {}
     if opts.runtime == "antigravity":
@@ -1046,6 +1118,41 @@ def main(argv: list | None = None) -> int:
 
 
 _ORDEN_DECISION = {ALLOW: 0, ASK: 1, DENY: 2}
+
+
+def _main_post_antigravity(opts, raw: str) -> int:
+    """PostToolUse de Antigravity: registra el resultado y responde `{}`, siempre con salida 0.
+
+    Sin esta rama la carga —que trae `toolCall`— entraba por `_main_post` con la forma de otro
+    runtime y no se leían ni la herramienta ni el `id`.
+    """
+    from core import antigravity as ag
+
+    try:
+        payload = json.loads(raw) if raw.strip() else {}
+        if not isinstance(payload, dict):
+            payload = {}
+    except json.JSONDecodeError:
+        print("harness-guard: la carga de PostToolUse no es JSON; no se registra.", file=sys.stderr)
+        print("{}")
+        return 0
+    workspace = Path(opts.workspace or ag.espacio(payload) or os.getcwd()).resolve()
+    res = ag.resultado_post(payload)
+    try:
+        from core.evidence import append_event
+        append_event(workspace, {
+            "kind": KIND_RESULTADO, "runtime": "antigravity", "tool": res["tool"],
+            "run_id": os.environ.get("HARNESS_RUN_ID", ""),
+            "session_id": res["session_id"], "tool_call_id": res["tool_call_id"],
+            "identity_status": "reported" if res["tool_call_id"] else "unavailable",
+            "ok": res["ok"], "exit_code": None, "error": res["error"], "interrupted": False,
+            "respuesta": "antigravity/PostToolUse",
+        })
+    except Exception as exc:                                            # noqa: BLE001
+        print(f"harness-guard: no se pudo registrar el resultado ({type(exc).__name__}: {exc}).",
+              file=sys.stderr)
+    print("{}")
+    return 0
 
 
 def _main_antigravity(opts, raw: str) -> int:
