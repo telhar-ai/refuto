@@ -84,6 +84,7 @@ class TraceGraph:
     stories: set = field(default_factory=set)
     qualified_identifiers: list = field(default_factory=list)
     malformed_identifiers: list = field(default_factory=list)
+    template_identifiers: list = field(default_factory=list)
 
     def by_requirement(self) -> dict:
         out: dict = defaultdict(lambda: defaultdict(list))
@@ -130,6 +131,7 @@ class TraceGraph:
             "phantom_citations": self.phantom_citations(),
             "qualified_identifiers": self.qualified_identifiers,
             "malformed_identifiers": self.malformed_identifiers,
+            "template_identifiers": self.template_identifiers,
             "assurance": "structural citations only; test behavior is not evaluated",
             "requirement_identity": "nearest repository/worktree path plus local identifier; workspace root keeps local IDs",
         }
@@ -139,6 +141,14 @@ def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int,
                 namespace: str = "") -> None:
     for match in ID_TOKEN.finditer(line):
         rid = match.group(0)
+        # Numeric families are examples, not a declaration of their numeric prefix.
+        # Keep the complete token and its source in the graph instead of losing it.
+        suffix = re.match(r"#{2,}(?![\w#])", line[match.end():])
+        if suffix:
+            g.template_identifiers.append({"identifier": rid + suffix.group(0),
+                "where": where, "line": number, "namespace": namespace,
+                "category": "EXAMPLE", "reason": "explicit numeric identifier family"})
+            continue
         if not ANY_ID.fullmatch(rid):
             qualifier = QUALIFIER.search(line[:match.start()])
             entry = {"identifier": (qualifier.group(0) if qualifier else "") + rid,
@@ -212,10 +222,9 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
             continue
         if any(path.match(p) for p in spec_globs) or FIXTURE_HINT.search(rel):
             continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+        # Unknown source contents cannot certify complete tracing. The gate runner
+        # converts this read failure to NOT_EXECUTABLE rather than a false PASS.
+        text = path.read_text(encoding="utf-8", errors="ignore")
         if "-" not in text:
             continue
         is_test = bool(TEST_HINT.search(rel))
