@@ -9,8 +9,15 @@ Contrato verificado en la documentación que el propio binario lleva embebida
     cwd           el directorio que contiene `hooks.json`
     PreToolUse    stdin  {"toolCall": {"name", "args"}, "workspacePaths": [...], "conversationId"}
                   stdout {"decision": allow|deny|ask|force_ask, "reason"}
+    PostToolUse   stdin  {"toolCall": {"id", "name", "args"}, "error"?: "..."}   stdout {}
     PreInvocation stdin  {"invocationNum", "conversationId", "workspacePaths", ...}
-                  stdout {"injectSteps": [{"ephemeralMessage": "..."}]}
+                  stdout {"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}
+
+Revisado contra la versión 2.32.2 el 2026-11-19 (misma documentación embebida): ahí
+`ephemeralMessage` figura como «deprecated — use systemMessage» (se convierte en un mensaje
+de sistema oculto), `systemMessage` exige un OBJETO anidado y persiste en la trayectoria, y
+`PostToolUse` recibe el mismo `toolCall.id` que su `PreToolUse` más `error` si falló, y
+espera `{}` en stdout.
     claves        camelCase en la carga; los ARGUMENTOS de la herramienta van en PascalCase
                   (`TargetFile`, `CodeContent`, `CommandLine`)
 
@@ -57,16 +64,18 @@ ORDENES = {
 #: Pistas de nombre de argumento que designan una ruta.
 _PISTAS_RUTA = ("file", "path", "directory", "target", "source", "destination", "dest")
 #: Argumentos que traen contenido a escribir (para las formas de credencial).
-_CONTENIDO = ("CodeContent", "ReplacementContent", "Content", "content")
+_CONTENIDO = ("CodeContent", "ReplacementContent", "Replacement", "Content", "content")
 
 
-def _rutas(args: dict) -> list:
+def _rutas(args: dict, *, ignorar: tuple = ()) -> list:
     """Todo argumento de texto cuyo nombre sugiere ruta y cuyo valor parece una."""
     salida = []
     for clave, valor in (args or {}).items():
         if not isinstance(valor, str) or not valor.strip():
             continue
         k = clave.lower()
+        if k in ignorar:
+            continue
         if any(p in k for p in _PISTAS_RUTA) and ("/" in valor or "." in valor):
             if "content" in k:          # `TargetContent` es texto a buscar, no una ruta
                 continue
@@ -84,7 +93,10 @@ def _contenido(args: dict) -> str:
 
 def espacio(payload: dict) -> str:
     rutas = payload.get("workspacePaths") or []
-    return rutas[0] if rutas and isinstance(rutas[0], str) else ""
+    if rutas and isinstance(rutas[0], str):
+        return rutas[0]
+    cwd = payload.get("cwd")
+    return cwd if isinstance(cwd, str) else ""
 
 
 def hechos(payload: dict) -> tuple[str, list]:
@@ -107,7 +119,7 @@ def hechos(payload: dict) -> tuple[str, list]:
     if nombre == "read_file":
         # La lectura nativa nueva tiene un canal propio: no es una escritura,
         # pero tampoco una exención de los controles sobre credenciales.
-        claves = ("file_path", "filePath", "path", "AbsolutePath")
+        claves = ("Path", "file_path", "filePath", "path", "AbsolutePath")
         rutas = [args[k] for k in claves if isinstance(args.get(k), str)
                  and args[k].strip()]
         ilegibles = [k for k in claves if k in args and
@@ -122,7 +134,12 @@ def hechos(payload: dict) -> tuple[str, list]:
     if nombre == "git_commit":
         return nombre, [dict(base, command="git commit")]
     contenido = _contenido(args)
-    return nombre, [dict(base, path=r, content=contenido) for r in _rutas(args)]
+    # `edit_file` lleva el texto antiguo en `Target` (equivalente a `TargetContent`) y el
+    # destino real en `Path`; tomar `Target` por ruta bloqueaba ediciones que mencionaban
+    # `.harness/policy.json` en código o comentarios.
+    ignorar = ("target",) if nombre == "edit_file" else ()
+    return nombre, [dict(base, path=r, content=contenido)
+                    for r in _rutas(args, ignorar=ignorar)]
 
 
 def responder(decision: str, motivo: str) -> str:
@@ -189,8 +206,29 @@ def pre_invocacion(workspace: Path, payload: dict) -> str:
     nueva = registrar_sesion(workspace, "antigravity", str(payload.get("conversationId") or ""))
     if not nueva:
         return json.dumps({})
-    return json.dumps({"injectSteps": [{"ephemeralMessage": informe(workspace)}]},
+    # `systemMessage` anidado (2.32.2). `ephemeralMessage` sigue aceptándose pero está
+    # declarado obsoleto, y un mensaje que persiste en la trayectoria es justo lo que pide un
+    # informe que se inyecta una sola vez por conversación.
+    return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": informe(workspace)}}]},
                       ensure_ascii=False)
+
+
+def resultado_post(payload: dict) -> dict:
+    """PostToolUse → el resultado de la herramienta, en la forma del diario.
+
+    `ok` sólo es `False` si Antigravity trae `error`; sin `error` es `True`, porque el contrato
+    dice que `error` está presente cuando la herramienta falló. `tool_call_id` es el mismo que
+    vio el `PreToolUse`, que es lo que permite unir decisión y efecto.
+    """
+    llamada = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    error = payload.get("error")
+    return {
+        "tool": str(llamada.get("name") or ""),
+        "tool_call_id": str(llamada.get("id") or "") or None,
+        "session_id": str(payload.get("conversationId") or "") or None,
+        "ok": not bool(error),
+        "error": str(error or ""),
+    }
 
 
 def es_pre_invocacion(payload: dict) -> bool:

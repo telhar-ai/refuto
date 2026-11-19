@@ -263,8 +263,15 @@ class MutacionesDeR03(unittest.TestCase):
     def _con(self, mutante, etiqueta: str) -> None:
         ws = _ws()
         original = G._campo                                             # noqa: SLF001
+        # Se mide `_campo` AISLADO. Desde el 2026-11-19 la regla `orden-sin-comando` (R-05)
+        # también atrapa las órdenes de Bash no textuales del catálogo, así que con las dos
+        # capas activas ninguna mutación de `_campo` se nota y estas pruebas no podían decir
+        # si la validación de tipos sigue siendo necesaria. Apagar `_ORDEN` aquí reproduce las
+        # condiciones de medida originales; la capa nueva tiene su propia mutación abajo.
+        orden_original = G._ORDEN                                       # noqa: SLF001
         vivas = []
         try:
+            G._ORDEN = {}                                               # noqa: SLF001
             G._campo = mutante                                          # noqa: SLF001
             for ident, carga, admisible in CATALOGO:
                 if admisible:
@@ -274,7 +281,22 @@ class MutacionesDeR03(unittest.TestCase):
                     vivas.append(ident)
         finally:
             G._campo = original                                         # noqa: SLF001
+            G._ORDEN = orden_original                                   # noqa: SLF001
         self.assertTrue(vivas, f"{etiqueta}: el catálogo no la distingue del original")
+
+    def test_M_R05_sin_tabla_de_ordenes(self):
+        """La capa de R-05 también es necesaria: sin `_ORDEN`, una orden ilegible se aprueba."""
+        ws = _ws()
+        carga = {"tool_name": "Bash", "tool_input": {"cmd": "rm -rf /"}}
+        d, _k = evaluate(Policy.default(), ws, normalize("claude", carga))
+        self.assertNotEqual(ALLOW, d.outcome, "control: con la tabla, no se aprueba")
+        orden_original = G._ORDEN                                       # noqa: SLF001
+        try:
+            G._ORDEN = {}                                               # noqa: SLF001
+            d, _k = evaluate(Policy.default(), ws, normalize("claude", carga))
+        finally:
+            G._ORDEN = orden_original                                   # noqa: SLF001
+        self.assertEqual(ALLOW, d.outcome, "M-R05: el catálogo no distingue la mutación")
 
     def test_M_R03_01_sin_validacion_de_tipo(self):
         """La `_first` original: filtra por `isinstance(str)` y no declara nada."""
@@ -389,7 +411,11 @@ class MutacionesDeR03(unittest.TestCase):
             return node
         ws = _ws()
         vivas = []
+        # `_dig` AISLADO, como en `_con`: con `orden-sin-comando` (R-05) activa, la orden de
+        # Bash del catálogo también se atrapa por la otra capa y la mutación no se nota.
+        orden_original = G._ORDEN                                       # noqa: SLF001
         try:
+            G._ORDEN = {}                                               # noqa: SLF001
             G._dig = mutante                                            # noqa: SLF001
             for ident, carga, adm in CATALOGO:
                 if adm:
@@ -399,12 +425,15 @@ class MutacionesDeR03(unittest.TestCase):
                     vivas.append(ident)
         finally:
             G._dig = original                                           # noqa: SLF001
+            G._ORDEN = orden_original                                   # noqa: SLF001
         self.assertTrue(vivas, "M-R03-11: el catálogo no distingue el bypass del contenedor")
         # El testigo es la ORDEN, no la escritura, y merece decirse: `A-R03-14` —la misma
         # forma sobre `Write`— NO distingue esta mutación, porque `escritura-sin-ruta` la
         # rescata por otro camino. Es defensa en profundidad y se mide como tal: si alguien
         # revierte `_dig`, las escrituras siguen protegidas y las ÓRDENES no. Afirmar que el
         # arreglo de `_dig` es necesario para todo sería más de lo que esta medición sostiene.
+        # Desde el 2026-11-19 la redundancia existe también para las ÓRDENES (`orden-sin-comando`,
+        # R-05): por eso esta medición apaga `_ORDEN` y mide `_dig` solo.
         self.assertIn("A-R03-19 contenedor no-objeto en Bash", vivas)
         self.assertNotIn("A-R03-14 contenedor no-objeto", vivas,
                          "si esto cambia, la redundancia dejó de existir y hay que redecirlo")

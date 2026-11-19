@@ -12,6 +12,7 @@ import unittest
 
 from core.provider import clean_env, how_to_find, inspect
 from core.proc import TEXT_IO
+from tests.fixtures import SKANT_SINTETICA
 
 
 class TestDeteccion(unittest.TestCase):
@@ -53,13 +54,13 @@ class TestDeteccion(unittest.TestCase):
 class TestSecretos(unittest.TestCase):
     def test_nunca_revela_un_token(self):
         """El diagnóstico dice qué variable está puesta, no lo que vale."""
-        r = inspect({"ANTHROPIC_AUTH_TOKEN": "sk-ant-secretisimo-0123456789"})
+        r = inspect({"ANTHROPIC_AUTH_TOKEN": "sk-ant-" + "secretisimo-0123456789"})
         blob = str(r.to_dict())
         self.assertNotIn("secretisimo", blob)
         self.assertIn("presente", blob)
 
     def test_una_API_KEY_tampoco(self):
-        r = inspect({"ANTHROPIC_API_KEY": "sk-ant-api03-xxxxxxxxxxxx"})
+        r = inspect({"ANTHROPIC_API_KEY": SKANT_SINTETICA})
         self.assertNotIn("xxxxxxxxxxxx", str(r.to_dict()))
 
     def test_una_URL_si_se_muestra_porque_hace_falta_para_arreglarla(self):

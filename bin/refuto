@@ -48,4 +48,13 @@ if [ -z "$PY" ]; then
   exit 2
 fi
 
+# Una instalación de `install.sh` deja en la marca qué almacén de motores es el suyo. Sin esto,
+# una instalación aislada (--prefix) publicaba su motor aparte pero, al usarla, `refuto install`
+# enganchaba los espacios al motor global. Una variable explícita manda.
+MARCA="$BIN_DIR/../.refuto-bootstrap"
+if [ -z "${REFUTO_ENGINE_HOME:-}" ] && [ -f "$MARCA" ]; then
+  EH=$(sed -n 's/^engine_home=//p' "$MARCA" | head -n 1)
+  [ -n "$EH" ] && REFUTO_ENGINE_HOME=$EH && export REFUTO_ENGINE_HOME
+fi
+
 exec "$PY" "$REFUTO_PY" "$@"

@@ -26,9 +26,12 @@ from pathlib import Path
 
 from core.guard import normalize
 from core.proc import TEXT_IO
+from tests.fixtures import PEM_SINTETICA
 
 RAIZ = Path(__file__).resolve().parents[2]
-CLAVE = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY-----"
+# Forma de clave privada, armada en `tests/fixtures` para que el escáner del propio
+# repositorio (G-SECURITY) no la lea como credencial del árbol.
+CLAVE = PEM_SINTETICA
 
 
 def _decidir(carga: dict) -> int:
@@ -77,6 +80,27 @@ class TestKiroV3Carga(unittest.TestCase):
     def test_str_replace_sin_ruta_no_aprueba(self):
         self.assertNotEqual(_decidir({"tool_name": "str_replace",
                                       "tool_input": {"oldStr": "a", "newStr": "b"}}), 0)
+
+    def test_read_file_politica_y_fuera_del_espacio_se_permiten(self):
+        """Leer `.harness/policy.json` o archivos fuera del espacio NO es una escritura."""
+        for carga in (
+            {"tool_name": "read_file", "tool_input": {"path": ".harness/policy.json"}},
+            {"tool_name": "fs_read", "tool_input": {"path": ".harness/policy.json"}},
+            {"tool_name": "read_file", "tool_input": {"path": "/tmp/externo-ok/nota.txt"}},
+            {"tool_name": "glob", "tool_input": {"pattern": "*.md"}},
+            {"tool_name": "grep", "tool_input": {"pattern": "x", "path": ".harness/policy.json"}},
+        ):
+            with self.subTest(carga=carga["tool_name"]):
+                self.assertEqual(_decidir(carga), 0, f"lectura bloqueada: {carga}")
+
+    def test_read_file_secreto_y_sin_ruta_se_bloquean(self):
+        for carga in (
+            {"tool_name": "read_file", "tool_input": {"path": ".env"}},
+            {"tool_name": "read_file", "tool_input": {}},
+            {"tool_name": "grep", "tool_input": {"pattern": "KEY", "path": ".env"}},
+        ):
+            with self.subTest(carga=carga):
+                self.assertNotEqual(_decidir(carga), 0)
 
 
 if __name__ == "__main__":

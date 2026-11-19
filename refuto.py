@@ -1229,6 +1229,12 @@ def cmd_upgrade(opts) -> int:
     if (ws / ".kiro").is_dir():
         resultados += list(wire.wire_kiro_agents(ws, harness_root=raiz_motor))
         recableados.append("kiro")
+    if (ws / ".codex" / "hooks.json").is_file():
+        resultados += list(wire.wire_codex(ws, harness_root=raiz_motor))
+        recableados.append("codex")
+    if (ws / wire.OPENCODE_PLUGIN).is_file():
+        resultados += list(wire.wire_opencode(ws, harness_root=raiz_motor))
+        recableados.append("opencode")
 
     print(f"\n  {R.paint('✓', '32')} {declarada or '(nada)'} → {motor}")
     print(R.dim(f"      copia previa: {copia.name}"))

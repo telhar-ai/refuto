@@ -98,6 +98,30 @@ class TestInstalador(unittest.TestCase):
         self.assertFalse((self.home / ".local/share/refuto/src").exists())
         self.assertTrue(motor.exists(), "desinstalar no borra motores publicados")
 
+    def test_prefijo_aislado_no_toca_el_motor_global(self):
+        """El defecto del 2026-11-19: una instalación de prueba degradó el motor global."""
+        pre = Path(self.tmp.name) / "aislado"
+        p = self.run_sh("--prefix", str(pre), "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        doc = json.loads(p.stdout)
+        self.assertEqual(doc["engine_home"], str(pre / "engine"))
+        self.assertTrue((pre / "engine/current").exists())
+        self.assertTrue((pre / "bin/refuto").is_symlink())
+        self.assertFalse((self.home / ".local/share/refuto").exists(),
+                         "una instalación aislada escribió en el almacén global")
+        self.assertFalse((self.home / ".local/bin/refuto").exists())
+        # El lanzador instalado usa SU almacén, no el global.
+        r = subprocess.run([str(pre / "bin/refuto"), "engine", "show", "--json"],  # nosec B603
+                           capture_output=True, env=_entorno(self.home), timeout=120, **TEXT_IO)
+        self.assertIn(str(pre / "engine"), r.stdout + r.stderr)
+
+    def test_simulacion_no_cambia_nada(self):
+        p = self.run_sh("--dry-run", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["status"], "PASS")
+        self.assertIn("simulación", p.stderr)
+        self.assertEqual(list(self.home.iterdir()), [], "--dry-run escribió en HOME")
+
     def test_no_pisa_un_refuto_ajeno(self):
         bin_dir = self.home / ".local/bin"
         bin_dir.mkdir(parents=True)

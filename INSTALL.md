@@ -25,6 +25,8 @@ La segunda línea gobierna un repositorio. Al terminar dice **por cada agente** 
 |---|---|
 | leerlo antes de ejecutarlo | `curl -fsSL …/install.sh -o install.sh && less install.sh && sh install.sh` |
 | fijar una versión | `sh install.sh --ref <etiqueta-o-commit>` |
+| ver qué haría sin cambiar nada | `sh install.sh --dry-run` |
+| instalación aislada (pruebas, CI) | `sh install.sh --prefix /ruta/aislada`: código, comando y motor en ese prefijo; **no** toca `~/.local` ni el motor que gobierna sus espacios |
 | máquinas y agentes | `sh install.sh --json` y `refuto install --json`: un documento JSON en stdout, el texto en stderr |
 | verificación completa del motor (≈13 min) | `sh install.sh --full-verify`, o después `refuto engine publish` |
 | actualizar | repetir la primera línea (solo actualiza lo que él instaló, y nunca encima de cambios locales) |

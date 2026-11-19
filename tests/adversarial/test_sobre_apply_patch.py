@@ -40,7 +40,7 @@ import unittest
 
 from core.guard import _contenido_apply_patch, evaluate, normalize
 from core.policy import ALLOW, ASK, DENY, Policy
-from tests.fixtures import Workspace
+from tests.fixtures import AKIA_SINTETICA, Workspace
 
 #: El fichero del caso real. Los acentos invertidos se construyen con `chr(96)` por el mismo
 #: motivo que en `test_documento_aqui.py`: el defecto impedía editar el fichero que lo arregla.
@@ -140,19 +140,19 @@ class TestLaCredencialDentroDelSobre(_ConSobre):
 
     def test_una_credencial_anadida_por_el_sobre_se_rechaza(self):
         d = self._decidir(_sobre(("Add File", "src/config.ts",
-                                  ['const k = "AKIAIOSFODNN7EXAMPLE";'])))
+                                  [f'const k = "{AKIA_SINTETICA}";'])))
         self.assertEqual(DENY, d.outcome)
 
     def test_y_la_del_SEGUNDO_fichero_tambien(self):
         d = self._decidir(_sobre(("Add File", "src/ok.ts", ["const a = 1;"]),
                                  ("Add File", "src/malo.ts",
-                                  ['const k = "AKIAIOSFODNN7EXAMPLE";'])))
+                                  [f'const k = "{AKIA_SINTETICA}";'])))
         self.assertEqual(DENY, d.outcome)
 
     def test_QUITAR_una_credencial_no_es_anadirla(self):
         """Sólo cuentan las líneas `+`. Contar las `-` haría irreparable un secreto filtrado."""
         sobre = ("*** Begin Patch\n*** Update File: src/config.ts\n"
-                 '-const k = "AKIAIOSFODNN7EXAMPLE";\n'
+                 f'-const k = "{AKIA_SINTETICA}";\n'
                  '+const k = process.env.MI_SERVICIO_API_KEY;\n*** End Patch')
         self.assertEqual(ALLOW, self._decidir(sobre).outcome)
 
@@ -297,7 +297,7 @@ class TestElCorpusQueCostoSesiones(_ConSobre):
         `_contenido_apply_patch` se saltara una línea `+` quedaría un hueco silencioso.
         """
         lineas = ["const a = 1;", "const b = 2;",
-                  'const k = "AKIAIOSFODNN7EXAMPLE";', "const c = 3;"]
+                  f'const k = "{AKIA_SINTETICA}";', "const c = 3;"]
         for cada in (1, 2, 3, 4):
             with self.subTest(cada=cada):
                 sobre = _sobre_con_contexto("src/config.ts", lineas, cada=cada)

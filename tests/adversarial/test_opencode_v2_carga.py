@@ -22,9 +22,12 @@ from pathlib import Path
 
 from core.guard import normalize
 from core.proc import TEXT_IO
+from tests.fixtures import PEM_SINTETICA
 
 RAIZ = Path(__file__).resolve().parents[2]
-CLAVE = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef\n-----END RSA PRIVATE KEY-----"
+# Forma de clave privada, armada en `tests/fixtures` para que el escáner del propio
+# repositorio (G-SECURITY) no la lea como credencial del árbol.
+CLAVE = PEM_SINTETICA
 
 
 def _decidir(carga: dict) -> int:
@@ -68,6 +71,41 @@ class TestOpenCodeV2Carga(unittest.TestCase):
     def test_forma_1x_sigue_leyendose(self):
         h = normalize("opencode", {"tool": "write", "args": {"filePath": "x.md", "content": "c"}})
         self.assertEqual((h["path"], h["content"]), ("x.md", "c"))
+
+    def test_read_y_busquedas_politica_se_permiten(self):
+        for carga in (
+            {"tool": "read", "input": {"path": ".harness/policy.json"}},
+            {"tool": "read", "input": {"path": "/tmp/externo-ok/nota.txt"}},
+            {"tool": "glob", "input": {"pattern": "*.md"}},
+            {"tool": "grep", "input": {"pattern": "policy", "path": ".harness/policy.json"}},
+        ):
+            with self.subTest(carga=carga):
+                self.assertEqual(_decidir(carga), 0, f"lectura bloqueada: {carga}")
+
+    def test_read_y_grep_secreto_y_read_sin_ruta_se_bloquean(self):
+        for carga in (
+            {"tool": "read", "input": {"path": ".env"}},
+            {"tool": "read", "input": {}},
+            {"tool": "grep", "input": {"pattern": "KEY", "path": ".env"}},
+        ):
+            with self.subTest(carga=carga):
+                self.assertNotEqual(_decidir(carga), 0)
+
+    def test_patch_en_patchText_se_audita_como_sobre(self):
+        anadido = "\n".join(f"+{linea}" for linea in CLAVE.splitlines())
+        malo_ruta = "*** Begin Patch\n*** Update File: .harness/policy.json\n+{}\n*** End Patch"
+        malo_clave = f"*** Begin Patch\n*** Add File: src/a.ts\n{anadido}\n*** End Patch"
+        limpio = "*** Begin Patch\n*** Add File: src/a.ts\n+const u = `${base}/x`;\n*** End Patch"
+        self.assertNotEqual(_decidir({"tool": "patch", "input": {"patchText": malo_ruta}}), 0)
+        self.assertNotEqual(_decidir({"tool": "patch", "input": {"patchText": malo_clave}}), 0)
+        self.assertEqual(_decidir({"tool": "patch", "input": {"patchText": limpio}}), 0)
+
+    def test_post_result_opencode_extrae_exit(self):
+        from core.guard import resultado_de
+        r = resultado_de({"tool": "shell", "result": {"metadata": {"exit": 0, "status": "completed"}}})
+        self.assertTrue(r["ok"])
+        self.assertEqual(0, r["exit_code"])
+        self.assertEqual("result", r["forma"])
 
 
 if __name__ == "__main__":

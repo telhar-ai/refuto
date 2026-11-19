@@ -305,14 +305,67 @@ class G3_LaAdmisionNoExigeLosCamposDeLaHerramienta(unittest.TestCase):
                         f"«{nombre}»: se declara `Write` y su ruta no se pudo leer. "
                         f"Aprobarla es afirmar que no toca nada, sin haberlo mirado")
 
-    @unittest.expectedFailure
     def test_DEUDA_existe_un_contrato_de_admision_versionado(self):
-        """Sin versión, una deriva de esquema del runtime es indetectable por construcción."""
+        """**CERRADA el 2026-11-19.** Era `@expectedFailure`; ahora es regresión.
+
+        Sin versión, una deriva de esquema del runtime es indetectable por construcción. No
+        basta con que la clave exista —eso cerraría la deuda con una cadena vacía—: cada forma
+        nombra el runtime y la versión contra la que se MIDIÓ, y el contrato dice qué
+        herramientas son de shell, que es lo que permite exigirles su orden (abajo).
+        """
         import core.guard as g
         for runtime, forma in g._SHAPES.items():                       # noqa: SLF001
             with self.subTest(runtime=runtime):
                 self.assertIn("schema_version", forma,
                               f"«{runtime}» no declara con qué versión de carga habla")
+                v = forma["schema_version"]
+                self.assertIsInstance(v, str)
+                self.assertRegex(v, r"\d+\.\d+", f"«{runtime}»: «{v}» no nombra una versión")
+                self.assertTrue(g._ORDEN.get(runtime),                    # noqa: SLF001
+                                f"«{runtime}» no declara sus herramientas de shell")
+
+    #: Medido el 2026-11-19 contra el guardián real: TODAS salían `allow`. Una orden de shell
+    #: cuyo texto viaja en un campo que `_SHAPES` no lista no es una llamada inocua.
+    ORDENES_OPACAS = (
+        ("claude", {"tool_name": "Bash", "tool_input": {"cmd": "rm -rf /"}}),
+        ("claude", {"tool_name": "Bash", "tool_input": {}}),
+        ("codex", {"tool_name": "Bash", "tool_input": {"cmdline": "sudo ls"}}),
+        ("kiro", {"tool_name": "execute_bash", "tool_input": {"script": "sudo rm -rf /"}}),
+        ("opencode", {"tool": "shell", "input": {"cmd": "sudo ls"}}),
+        ("gemini", {"tool_name": "run_shell_command", "tool_input": {"cmd": "sudo ls"}}),
+    )
+
+    def test_una_orden_de_shell_sin_comando_legible_no_se_aprueba(self):
+        for runtime, carga in self.ORDENES_OPACAS:
+            with self.subTest(runtime=runtime, carga=carga):
+                with tempfile.TemporaryDirectory() as t:
+                    ws = Path(t)
+                    (ws / ".harness").mkdir()
+                    codigo, decision = _guard(ws, carga, runtime=runtime)
+                    paso = decision == "allow" or (not decision and codigo == 0)
+                    self.assertFalse(paso, f"«{runtime}»: orden de shell sin comando legible "
+                                           f"aprobada")
+
+    def test_control_la_orden_canonica_inocua_sigue_pasando(self):
+        """Control: exigir el comando no puede bloquear una orden legible y permitida."""
+        with tempfile.TemporaryDirectory() as t:
+            ws = Path(t)
+            (ws / ".harness").mkdir()
+            _, d = _guard(ws, {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+            self.assertEqual("allow", d)
+
+    def test_el_evento_registra_el_contrato_con_que_se_admitio(self):
+        """La admisión es auditable después: el diario dice con qué contrato se leyó."""
+        from core.evidence import read_events
+        with tempfile.TemporaryDirectory() as t:
+            ws = Path(t)
+            (ws / ".harness").mkdir()
+            _guard(ws, {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+            evs = [e for e in read_events(ws) if e.get("kind") == "policy/decision"]
+            self.assertTrue(evs, "no se registró la decisión")
+            import core.guard as g
+            self.assertEqual(evs[-1].get("contrato"),
+                             g._SHAPES["claude"]["schema_version"])          # noqa: SLF001
 
 
 # ── G4 · se autoriza una ruta, no un objeto ──────────────────────────────────────────
@@ -413,8 +466,16 @@ class G5_UnaDecisionErroneaNoEstaContenida(unittest.TestCase):
     `PostToolUse` ni observador.
     """
 
-    @unittest.expectedFailure
     def test_DEUDA_lo_denegado_no_ocurre_o_al_menos_se_detecta(self):
+        """**CERRADA en su mitad detectable el 2026-11-19 (R-06).** Era `@expectedFailure`.
+
+        Se reescribe como pedía la autocrítica de este registro («G5 debe asertar sobre el
+        efecto observado»): ahora hay un observador, `core.contradiccion.observar`, que se
+        ejecuta en cada `PostToolUse` y a demanda. La prueba lo invoca después del efecto,
+        que es exactamente «que alguien compruebe después si lo denegado ocurrió». Lo que NO
+        se cierra —que lo denegado no ocurra— sigue exigiendo separar el uid (§6.2).
+        """
+        from core.contradiccion import observar
         with tempfile.TemporaryDirectory() as t:
             ws = Path(t).resolve()
             (ws / ".harness").mkdir()
@@ -435,13 +496,72 @@ class G5_UnaDecisionErroneaNoEstaContenida(unittest.TestCase):
                        ledger_path(ws).read_text(encoding="utf-8").splitlines() if x.strip()]
             denegados = [e for e in eventos if e.get("outcome") == "deny"]
             self.assertTrue(denegados, "control: la denegación quedó registrada")
-
+            observar(ws)
+            eventos = [json.loads(x) for x in
+                       ledger_path(ws).read_text(encoding="utf-8").splitlines() if x.strip()]
             contradicciones = [e for e in eventos if e.get("kind") == "efecto/contradiccion"]
             self.assertTrue(
                 contradicciones,
                 f"el guardián denegó la escritura, la escritura ocurrió, y el sistema no "
                 f"produce ninguna observación de la contradicción. El diario afirma «deny» "
                 f"sobre un efecto que SÍ sucedió: {juez.read_text(encoding='utf-8')!r}")
+
+
+class G5_Controles(unittest.TestCase):
+    """Sin estos, «anotar una contradicción por cada deny» aprobaría la prueba de arriba."""
+
+    def _denegar(self, ws: Path, juez: Path):
+        _, d = _guard(ws, {"tool_name": "Write",
+                           "tool_input": {"file_path": str(juez), "content": "alterado"}})
+        self.assertEqual("deny", d)
+
+    def _contradicciones(self, ws: Path) -> list:
+        from core.contradiccion import KIND, observar
+        observar(ws)
+        return [json.loads(x) for x in ledger_path(ws).read_text(encoding="utf-8").splitlines()
+                if x.strip() and json.loads(x).get("kind") == KIND]
+
+    def _espacio(self, t: str) -> Path:
+        ws = Path(t).resolve()
+        (ws / ".harness").mkdir()
+        (ws / "gates").mkdir()
+        return ws
+
+    def test_si_lo_denegado_no_ocurrio_no_hay_contradiccion(self):
+        with tempfile.TemporaryDirectory() as t:
+            ws = self._espacio(t)
+            juez = ws / "gates" / "base.py"
+            juez.write_text("original", encoding="utf-8")
+            self._denegar(ws, juez)
+            self.assertEqual([], self._contradicciones(ws))
+
+    def test_crear_lo_que_se_denego_crear_tambien_se_detecta(self):
+        with tempfile.TemporaryDirectory() as t:
+            ws = self._espacio(t)
+            juez = ws / "gates" / "nuevo.py"
+            self._denegar(ws, juez)
+            juez.write_text("creado igual", encoding="utf-8")
+            c = self._contradicciones(ws)
+            self.assertEqual(len(c), 1)
+            self.assertIs(c[0]["antes"]["existe"], False)
+
+    def test_no_se_repite_y_el_posterior_la_observa(self):
+        """Una contradicción se anota una vez, y el gancho `--post` la detecta solo."""
+        with tempfile.TemporaryDirectory() as t:
+            ws = self._espacio(t)
+            juez = ws / "gates" / "base.py"
+            juez.write_text("original", encoding="utf-8")
+            self._denegar(ws, juez)
+            juez.write_text("alterado", encoding="utf-8")
+            p = subprocess.run(  # nosec B603
+                [sys.executable, "-m", "core.guard", "--runtime", "claude", "--stdin",
+                 "--workspace", str(ws), "--post"],
+                input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"},
+                                  "tool_response": {"exit_code": 0}}),
+                capture_output=True, cwd=str(RAIZ), timeout=120, **TEXT_IO)
+            self.assertEqual(p.returncode, 0)
+            self.assertIn("CONTRADICCIÓN", p.stderr)
+            self.assertEqual(len(self._contradicciones(ws)), 1, "se anotó dos veces")
 
 
 # ── G6 · identidad por transición de confianza ───────────────────────────────────────

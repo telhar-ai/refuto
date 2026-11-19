@@ -31,7 +31,7 @@ class KiroAdapter(AgentSpec):
         """
         guard = "python3 -m core.guard --runtime kiro --stdin"
         cli_hook = {
-            "preToolUse": [{"matcher": "|".join(KIRO_WRITE_TOOLS), "command": guard}],
+            "preToolUse": [{"matcher": "*", "command": guard}],
         }
         ide_hook = {
             "version": "v1",
@@ -39,7 +39,7 @@ class KiroAdapter(AgentSpec):
             "hooks": [{
                 "name": "harness-guard",
                 "trigger": "PreToolUse",
-                "matcher": "(fsWrite|fsReplace|strReplace|fsAppend)",
+                "matcher": "*",
                 "action": {"type": "command", "command": guard},
                 "timeout": 30, "enabled": True, "confirm": False,
             }],

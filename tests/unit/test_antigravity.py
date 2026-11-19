@@ -131,7 +131,14 @@ class TestInformeYSesiones(_Espacio):
         rc, out, _ = _guard(self.ws, carga)
         doc = json.loads(out)
         self.assertTrue(doc.get("injectSteps"), out[:300])
-        self.assertGreater(len(doc["injectSteps"][0]["ephemeralMessage"]), 200)
+        # Contrato de Antigravity 2.32.2 (documentación embebida en el binario, leída el
+        # 2026-11-19): `ephemeralMessage` está «deprecated — use systemMessage», y
+        # `systemMessage` EXIGE un objeto anidado, no una cadena. Persiste en la trayectoria,
+        # que es lo que pide un informe que se inyecta UNA vez por conversación.
+        paso = doc["injectSteps"][0]
+        self.assertNotIn("ephemeralMessage", paso)
+        self.assertIsInstance(paso["systemMessage"], dict)
+        self.assertGreater(len(paso["systemMessage"]["systemMessage"]), 200)
         rc, out2, _ = _guard(self.ws, dict(carga, invocationNum=2))
         self.assertEqual(json.loads(out2), {})
 
@@ -141,6 +148,55 @@ class TestInformeYSesiones(_Espacio):
         latidos = list((self.ws / ".harness" / "state" / "sesiones").glob("antigravity-*.json"))
         self.assertEqual(len(latidos), 1)
         self.assertEqual(json.loads(latidos[0].read_text())["sesion"], "conv-B")
+
+
+class TestPostToolUse(_Espacio):
+    """Contrato de Antigravity 2.32.2: stdin `{toolCall:{id,name,args}, error?}`, stdout `{}`.
+
+    Antes no estaba enganchado, y si lo hubiera estado el guardián lo habría tratado como un
+    `PreToolUse` (la carga trae `toolCall`) y habría respondido con una decisión.
+    """
+
+    def _post(self, **extra):
+        carga = dict(_tool(self.ws, "run_command", CommandLine="npm test"), **extra)
+        carga["toolCall"]["id"] = "toolu_42"
+        p = subprocess.run([sys.executable, "-m", "core.guard", "--runtime", "antigravity",
+                            "--stdin", "--workspace", str(self.ws), "--post"],
+                           input=json.dumps(carga), capture_output=True, cwd=ROOT, timeout=120,
+                           **TEXT_IO)
+        return p.returncode, p.stdout.strip()
+
+    def _resultados(self):
+        from core.evidence import read_events
+        return [e for e in read_events(self.ws) if e.get("kind") == "tool/result"]
+
+    def test_responde_objeto_vacio_y_registra_el_exito(self):
+        rc, out = self._post()
+        self.assertEqual((rc, json.loads(out)), (0, {}))
+        r = self._resultados()[-1]
+        self.assertEqual((r["runtime"], r["tool"], r["tool_call_id"], r["ok"]),
+                         ("antigravity", "run_command", "toolu_42", True))
+
+    def test_registra_el_fallo_con_su_error(self):
+        rc, out = self._post(error="exit status 1")
+        self.assertEqual(json.loads(out), {})
+        r = self._resultados()[-1]
+        self.assertIs(r["ok"], False)
+        self.assertEqual(r["error"], "exit status 1")
+
+    def test_no_es_una_decision(self):
+        """Control negativo: con la carga de un PreToolUse SIN --post sí hay decisión."""
+        _, out = self._post()
+        self.assertNotIn("decision", json.loads(out))
+        rc, out_pre, _ = _guard(self.ws, _tool(self.ws, "run_command", CommandLine="ls"))
+        self.assertIn("decision", json.loads(out_pre.splitlines()[-1]))
+
+    def test_carga_rota_no_rompe_la_sesion(self):
+        p = subprocess.run([sys.executable, "-m", "core.guard", "--runtime", "antigravity",
+                            "--stdin", "--workspace", str(self.ws), "--post"],
+                           input="{no es json", capture_output=True, cwd=ROOT, timeout=120,
+                           **TEXT_IO)
+        self.assertEqual((p.returncode, json.loads(p.stdout)), (0, {}))
 
 
 class TestCableado(unittest.TestCase):
@@ -154,6 +210,14 @@ class TestCableado(unittest.TestCase):
         self.assertEqual(r[0].action, "wired")
         self.assertTrue(wire.audit_antigravity(self.ws)["wired"])
         self.assertEqual(wire.wire_antigravity(self.ws, harness_root=ROOT)[0].action, "already")
+
+    def test_engancha_el_posterior(self):
+        from core import wire
+        wire.wire_antigravity(self.ws, harness_root=ROOT)
+        doc = json.loads((self.ws / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+        post = doc[wire.ANTIGRAVITY_HOOK]["PostToolUse"]
+        self.assertEqual(post[0]["matcher"], "*")
+        self.assertTrue(post[0]["hooks"][0]["command"].rstrip().endswith("--post"))
 
     def test_preserva_los_ganchos_ajenos(self):
         from core import wire
@@ -212,6 +276,45 @@ class TestInstalacion(unittest.TestCase):
                             "install"], capture_output=True, cwd=ROOT, timeout=300, **TEXT_IO)
         self.assertTrue(wire.audit_antigravity(self.ws)["wired"],
                         f"install no enganchó Antigravity: {p.stdout[-400:]}")
+
+
+class TestContratosHerramientasNuevas(_Espacio):
+    def test_read_file_con_Path_permite_politica_y_pide_secreto(self):
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file",
+                                           Path=str(self.ws / ".harness/policy.json")))
+        self.assertEqual(_decision(out), "allow", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file", Path=str(self.ws / ".env")))
+        self.assertEqual(_decision(out), "ask", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file"))
+        self.assertEqual(_decision(out), "ask", out)
+
+    def test_edit_file_no_confunde_target_y_escanea_replacement(self):
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / "README.md"),
+                                           Target="revisa .harness/policy.json",
+                                           Replacement="# ok\n"))
+        self.assertEqual(_decision(out), "allow", out)
+        pem = ("-----BEGIN RSA PRIVATE " + "KEY-----\n"
+               "MIIEowIBAAKCAQEA1234567890abcdef\n"
+               "-----END RSA PRIVATE " + "KEY-----")
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / "README.md"),
+                                           Target="# ok\n",
+                                           Replacement=pem))
+        self.assertEqual(_decision(out), "deny", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / ".harness/policy.json"),
+                                           Target="{}", Replacement='{"x":1}'))
+        self.assertEqual(_decision(out), "deny", out)
+
+    def test_wire_antigravity_devuelve_lanzador_y_gancho(self):
+        from core import wire
+        res1 = wire.wire_antigravity(self.ws, harness_root=ROOT)
+        self.assertIn(wire.BIN_LANZADOR, [r.path for r in res1])
+        self.assertIn(".agents/hooks.json", [r.path for r in res1])
+        res_seco = wire.wire_antigravity(Path(tempfile.mkdtemp(prefix="harness-ag-seco-")),
+                                         harness_root=ROOT, dry_run=True)
+        self.assertIn(wire.BIN_LANZADOR, [r.path for r in res_seco])
 
 
 if __name__ == "__main__":
