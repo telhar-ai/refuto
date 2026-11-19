@@ -8,6 +8,7 @@ Esquema: refuto.protocol/v1
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,7 +21,9 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 class TestRefutoWireProtocolContract(unittest.TestCase):
     def setUp(self):
-        self.server = RefutoProtocolServer(RAIZ)
+        self.runtime = tempfile.TemporaryDirectory(prefix="wire-protocol-")
+        self.addCleanup(self.runtime.cleanup)
+        self.server = RefutoProtocolServer(Path(self.runtime.name))
 
     def test_initialize_handshake(self):
         req = {
