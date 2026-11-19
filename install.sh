@@ -16,7 +16,11 @@
 #   4. publica ese commit como motor (copia inmutable que ejecutan los guardianes)
 #   5. enlaza ~/.local/bin/refuto
 #
-# Qué NO hace: no usa sudo, no escribe fuera de ~/.local, no toca su perfil del shell salvo
+# El motor se publica junto al código (DIR/../engine): con --dir o --prefix en otro sitio queda
+# aislado y NO sustituye al motor global. Republicar un commit que ya estaba verificado no lo
+# degrada a «sin probar» (core/engine.py).
+#
+# Qué NO hace: no usa sudo, no escribe fuera de ~/.local (o del --prefix), no toca su perfil del shell salvo
 # con --modify-path, no pisa un `refuto` que no haya instalado él, y no gobierna ningún
 # espacio: eso lo hace después `refuto install` dentro de cada uno.
 #
@@ -25,6 +29,9 @@
 #   --source URL       repositorio de origen (por omisión: https://gitlab.com/telhar-ai/refuto.git)
 #   --dir DIR          dónde vive el código (por omisión: ~/.local/share/refuto/src)
 #   --bin-dir DIR      dónde va el comando (por omisión: ~/.local/bin)
+#   --prefix DIR       instalación AISLADA: código en DIR/src, comando en DIR/bin y motor en
+#                      DIR/engine. No toca ~/.local ni el motor que gobierna sus espacios
+#   --dry-run          dice qué haría y dónde, y no cambia nada
 #   --full-verify      publica el motor tras la suite COMPLETA (~13 min) en vez de la rápida
 #   --modify-path      añade --bin-dir al PATH en su ~/.zshrc o ~/.bashrc si falta
 #   --json             un documento refuto.bootstrap/v1 en stdout; el texto va a stderr
@@ -62,6 +69,7 @@ emit() {
       "$(json_str "${PY:-}")" "$(json_str "$SOURCE")" "$(json_str "$REF")"
     printf '  "commit": "%s",\n  "code_dir": "%s",\n  "command": "%s",\n' \
       "$(json_str "${COMMIT:-}")" "$(json_str "$DIR")" "$(json_str "$BIN_DIR/refuto")"
+    printf '  "engine_home": "%s",\n' "$(json_str "${ENGINE_HOME:-}")"
     printf '  "engine_verified": "%s",\n  "on_path": %s,\n' "$(json_str "${VERIFICADO:-}")" "${EN_PATH:-false}"
     printf '  "next": ["%s"]\n}\n' "$(json_str "${SIGUIENTE:-}")"
   fi
@@ -99,13 +107,14 @@ do_uninstall() {
   elif [ -d "$DIR" ]; then
     warn "$DIR no lo creó este programa: no se toca"
   fi
-  say "  Los motores publicados (\${XDG_DATA_HOME:-~/.local/share}/refuto/engine) y los espacios"
+  say "  Los motores publicados ($ENGINE_HOME) y los espacios"
   say "  gobernados se conservan: un espacio se desgobierna con 'refuto policy unwire' dentro de él."
   SIGUIENTE=""; emit PASS 0 "desinstalado"
 }
 
 main() {
-  JSON=0; REF=main; SOURCE=$REFUTO_SOURCE_DEFAULT; FULL=0; MODPATH=0; UNINSTALL=0
+  JSON=0; REF=main; SOURCE=$REFUTO_SOURCE_DEFAULT; FULL=0; MODPATH=0; UNINSTALL=0; DRY=0
+  PREFIX=""
   DIR="${XDG_DATA_HOME:-$HOME/.local/share}/refuto/src"; BIN_DIR="$HOME/.local/bin"
   while [ $# -gt 0 ]; do
     case $1 in
@@ -113,6 +122,8 @@ main() {
       --source) SOURCE=${2:?--source necesita un valor}; shift ;;
       --dir) DIR=${2:?--dir necesita un valor}; shift ;;
       --bin-dir) BIN_DIR=${2:?--bin-dir necesita un valor}; shift ;;
+      --prefix) PREFIX=${2:?--prefix necesita un valor}; shift ;;
+      --dry-run) DRY=1 ;;
       --full-verify) FULL=1 ;;
       --modify-path) MODPATH=1 ;;
       --json) JSON=1 ;;
@@ -124,9 +135,30 @@ main() {
     shift
   done
 
+  if [ -n "$PREFIX" ]; then
+    DIR="$PREFIX/src"; BIN_DIR="$PREFIX/bin"
+  fi
+  # El motor vive junto al código. En la ubicación por omisión eso ES el almacén global
+  # (~/.local/share/refuto/engine); con --dir/--prefix en otro sitio, queda aislado. Antes se
+  # publicaba SIEMPRE al global, y una instalación de prueba degradó el motor vigente
+  # (medido el 2026-11-19). REFUTO_ENGINE_HOME explícito manda.
+  ENGINE_HOME="${REFUTO_ENGINE_HOME:-$(dirname "$DIR")/engine}"
+  export REFUTO_ENGINE_HOME="$ENGINE_HOME"
+
   if [ "$(id -u)" -eq 0 ]; then
     err "no se instala como root: todo quedaría en propiedad de root. Ejecútelo como su usuario."
     emit FAIL 2 "ejecutado como root"
+  fi
+  if [ "$DRY" = 1 ]; then
+    say "refuto · simulación (no se cambia nada)"
+    say "  código   $DIR $( [ -f "$DIR/$MARCA" ] && echo '(se actualizaría)' || echo '(se clonaría)')"
+    say "  origen   $SOURCE @ $REF"
+    say "  motor    $ENGINE_HOME"
+    say "  comando  $BIN_DIR/refuto"
+    say "  python   $(find_python || echo 'NINGUNO 3.10+: la instalación fallaría')"
+    SIGUIENTE="repetir sin --dry-run"; EN_PATH=false
+    case ":$PATH:" in *":$BIN_DIR:"*) EN_PATH=true ;; esac
+    emit PASS 0 "simulación: nada cambió"
   fi
   [ "$UNINSTALL" = 1 ] && do_uninstall
 
@@ -165,9 +197,11 @@ main() {
     git -C "$DIR" checkout --quiet --detach "$REF" 2>/dev/null \
       || { git -C "$DIR" fetch --quiet origin "$REF" && git -C "$DIR" checkout --quiet --detach FETCH_HEAD; } \
       || { err "no existe la referencia $REF"; emit FAIL 1 "referencia inexistente"; }
-    : > "$DIR/$MARCA"
+    printf 'engine_home=%s\n' "$ENGINE_HOME" > "$DIR/$MARCA"
     ok "código  clonado en $DIR"
   fi
+  # Una instalación previa sin `engine_home` en la marca, o con otro: se reescribe.
+  printf 'engine_home=%s\n' "$ENGINE_HOME" > "$DIR/$MARCA"
   COMMIT=$(git -C "$DIR" rev-parse HEAD)
   ok "commit  ${COMMIT%"${COMMIT#????????????}"}"
 

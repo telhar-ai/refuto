@@ -43,6 +43,7 @@ confusión que había. Para lo otro hace falta otro `uid`, y eso es otra decisi�
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess  # nosec B404 — `git archive` ES la medición: la copia sale del commit
@@ -189,6 +190,18 @@ def publicar(repo: Path, *, commit: str = "HEAD", verificar: bool = True,
             return {"estado": FAIL, "commit": sha, "path": "",
                     "motivo": f"la copia del commit no trae {faltan}: no es un motor"}
         digest = digest_motor(tmp)
+        previo = _manifiesto_de(final)
+        if (not verificar and previo.get("verified")
+                and previo.get("engine_digest") == digest):
+            # Republicar SIN probar sobre una copia que SÍ se probó, con el mismo contenido,
+            # degradaba el motor vigente sin cambiar un byte de código. Medido el 2026-11-19:
+            # `install.sh` contra un clon temporal dejó «se probó a sí mismo: NO» en el motor
+            # que gobernaba los espacios. La copia verificada se conserva.
+            return {"estado": PASS, "commit": sha, "path": str(final), "digest": digest,
+                    "selftest": previo.get("selftest") or {},
+                    "activado": bool(activar and usar(corto, destino=raiz_destino)["estado"] == PASS),
+                    "motivo": "ya estaba publicado y verificado con el mismo contenido: "
+                              "no se degrada a una copia sin probar"}
         prueba = {"ejecutada": False, "ok": None, "resumen": "no se ejecutó (--sin-probar)"}
         if verificar:
             prueba = {"ejecutada": True, **_selftest(tmp)}
@@ -209,12 +222,19 @@ def publicar(repo: Path, *, commit: str = "HEAD", verificar: bool = True,
                              or os.environ.get("USERNAME", "")),
             "source": str(Path(repo).resolve()),
         })
+        viejo = None
         if final.exists():
-            # Republicar el mismo commit es idempotente: la copia nueva sustituye a la vieja,
-            # y son bit a bit la misma salvo el manifiesto.
-            shutil.rmtree(final, ignore_errors=True)
+            # Se APARTA la copia vieja y la nueva ocupa su nombre ANTES de borrar nada. Con
+            # `rmtree` primero, `current` apuntaba durante TODO el borrado a un directorio que no
+            # existía y los guardianes fallaban cerrado (medido el 2026-11-19). Queda un hueco de
+            # dos `rename` (microsegundos), no cero: cerrarlo del todo exige que `current` apunte
+            # a un nombre nuevo por publicación, que es un cambio del formato del almacén.
+            viejo = final.with_name(f".retirando-{corto}-{os.getpid()}")
+            final.replace(viejo)
         tmp.replace(final)
         tmp = None                                                      # ya no hay que limpiar
+        if viejo is not None:
+            shutil.rmtree(viejo, ignore_errors=True)
     except (OSError, RuntimeError) as exc:
         return {"estado": FAIL, "commit": sha, "path": "",
                 "motivo": f"no se pudo publicar: {type(exc).__name__}: {exc}"}
@@ -229,6 +249,13 @@ def publicar(repo: Path, *, commit: str = "HEAD", verificar: bool = True,
                 "motivo": f"publicado, pero no activado: {activado['motivo']}"}
     return {"estado": PASS, "motivo": "", "commit": sha, "path": str(final), "digest": digest,
             "selftest": prueba, "activado": activar}
+
+
+def _manifiesto_de(copia: Path) -> dict:
+    try:
+        return json.loads((copia / MANIFIESTO).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def _preparar(raiz_destino: Path) -> Path:
