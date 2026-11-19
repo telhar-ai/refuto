@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -37,12 +38,13 @@ class TestInconclusiveScopeAdversarial(unittest.TestCase):
         self.assertIn("sin declarar qué observaron", verdict)
 
         # 2. En el Protocolo Universal (Wire Protocol), el claim es degradado a INCONCLUSIVE y can_advance=False
-        server = RefutoProtocolServer(RAIZ)
-        with patch("gates.base.run_all", return_value=unscoped_result):
-            res = server._handle_verify_claim({
-                "claim": {"claim_id": "clm_t04_scope", "property": "roles_valid"},
-                "gate": "G-UNSCOPED"
-            })
+        with tempfile.TemporaryDirectory(prefix="inconclusive-scope-") as directory:
+            server = RefutoProtocolServer(Path(directory))
+            with patch("gates.base.run_all", return_value=unscoped_result):
+                res = server._handle_verify_claim({
+                    "claim": {"claim_id": "clm_t04_scope", "property": "roles_valid"},
+                    "gate": "G-UNSCOPED"
+                })
         self.assertEqual(INCONCLUSIVE, res["capsule"]["status"])
         self.assertFalse(res["lifecycle_admissibility"]["can_advance"])
         self.assertIn("Declarar scope estructurado en todas las compuertas aprobadas",

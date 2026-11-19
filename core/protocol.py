@@ -32,8 +32,8 @@ from core.evidence_graph import (
     REL_DERIVED_FROM,
     REL_VERIFIED_BY,
 )
-from core.model import (BLOCKED, FAIL, INCONCLUSIVE, NOT_APPLICABLE, NOT_EXECUTABLE, PASS,
-                         VERSION, now)
+from core.model import (BLOCKED, FAIL, INCONCLUSIVE, KIND_VERIFICATION, NOT_APPLICABLE,
+                        NOT_EXECUTABLE, PASS, VERSION, new_id, now)
 from core.proc import force_utf8_io
 
 PROTOCOL_VERSION = "1.0"
@@ -399,7 +399,7 @@ class RefutoProtocolServer:
         from gates.base import run_all
         from core.evidence import verdict_of, write_run
 
-        ctx = Context(workspace=self.workspace)
+        ctx = Context(workspace=self.workspace, run_id=new_id(KIND_VERIFICATION))
         gate_target = params.get("gate")
         only = [gate_target] if gate_target else None
 

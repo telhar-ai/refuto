@@ -193,7 +193,7 @@ class TestSecurityConformanceT01T21(SecurityConformanceCase):
 
     def test_T04_empty_scope(self):
         """T04: Intento de obtener PASS ejecutando una compuerta sin ámbito."""
-        server = RefutoProtocolServer(RAIZ)
+        server = RefutoProtocolServer(self.tmp)
         from unittest.mock import patch
         with patch("gates.base.run_all", return_value=[Result("G-ROLES", "roles", PASS, scope=None)]):
             res = server._handle_verify_claim({
