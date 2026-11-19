@@ -121,7 +121,8 @@ DEFAULT_PROTECTED = (
     # protegido por accidente —coincidía con `policies/**`—. Acotar el patrón sin esto habría
     # convertido una protección incidental en un agujero.
     #
-    # NO entran aquí `CLAUDE.md`, `AGENTS.md`, `.mcp.json` ni `opencode.json`: los adaptadores
+    # NO entran aquí `CLAUDE.md`, `AGENTS.md` ni `.mcp.json` (`opencode.json` sí, desde el
+    # 2026-11-19: ver más abajo): los adaptadores
     # los declaran como configuración del runtime, pero el arnés **no los escribe**. Son
     # ficheros que una persona edita y que el agente tiene motivo legítimo para tocar. El límite
     # se declara en vez de cerrarse: `opencode.json` es el que una persona fusiona a mano con
@@ -129,6 +130,17 @@ DEFAULT_PROTECTED = (
     # demuestra que la política de opencode esté aplicada — el propio adaptador la declara
     # `unenforceable`, y sigue siéndolo.
     "**/.gemini/**", "**/.aidlc/**", "**/opencode.harness.json",
+    # `.opencode/**`: ahí vive el plugin que vigila a OpenCode (`core.wire.wire_opencode`), y
+    # cualquier `.js` de `.opencode/plugins/` se ejecuta en su servidor. Medido el 2026-11-19:
+    # sin esto un agente de OpenCode podía borrar o sustituir su propio guardián. Mismo
+    # criterio que `.claude/**` y `.kiro/**`.
+    "**/.opencode/**",
+    # Y la configuración de OpenCode del proyecto: una línea `"-refuto-guard"` en sus
+    # `plugins` apaga el guardián. Hasta hoy `opencode.json` quedaba fuera a propósito (ver
+    # arriba: una persona lo edita y el agente tenía motivo para tocarlo); desde que el control
+    # de OpenCode ES un plugin que esa lista puede desactivar, dejarlo escribible es dejar al
+    # agente desengancharse. Es el mismo trato que `.claude/settings.json` bajo `.claude/**`.
+    "**/opencode.json", "**/opencode.jsonc",
     # El gobierno del modelo SDD, protegido por la FORMA de la ruta y no por una palabra.
     #
     # `sdd/espacios/<nombre>/{evidencia,insumos,verificacion}/` es la disposición que el propio

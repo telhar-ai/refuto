@@ -657,3 +657,173 @@ def audit(workspace: Path) -> dict:
         wired += bool(has)
         detail[path.name] = ("enganchado" if has else "SIN GUARDIÁN en la ruta del CLI")
     return {"agents": total, "wired": wired, "detail": detail, "v3": v3}
+
+
+# ── Codex ─────────────────────────────────────────────────────────────────────────────
+#
+# Codex (doc oficial de hooks; medido el dialecto contra 0.166.0 en `core/dialect.py`) lee
+# `<raíz>/.codex/hooks.json` SÓLO en proyectos de confianza, y exige que la persona revise y
+# confíe en cada gancho no gestionado: la confianza se guarda contra el hash de la definición
+# (`/hooks` en el CLI). refuto escribe el gancho; NO se concede la confianza a sí mismo —
+# hacerlo sería saltarse el control de Codex que existe precisamente para esto—. Por eso
+# `audit_codex` distingue «escrito» de «aplicado» y el informe de `install` lo dice.
+#
+# Sin matcher: el grupo casa con toda herramienta (Bash, apply_patch, MCP). Un error o un
+# tiempo agotado en PreToolUse puede dejar pasar la herramienta en Codex, así que el tiempo es
+# holgado y el lanzador sale con 2 —que Codex sí trata como bloqueo— si no encuentra el motor.
+CODEX_HOOKS = ".codex/hooks.json"
+
+
+def wire_codex(workspace: Path, *, harness_root: Path, dry_run: bool = False) -> list:
+    out: list = []
+    path = workspace / CODEX_HOOKS
+    out += _instalar_lanzador(workspace, harness_root, runtime="codex", dry_run=dry_run)
+    command = launcher.hook_command(workspace, runtime="codex")
+    doc: dict = {}
+    if path.is_file():
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return out + [WireResult(CODEX_HOOKS, "skipped", f"ilegible: {exc}")]
+    hooks = doc.setdefault("hooks", {})
+    pre = hooks.setdefault("PreToolUse", [])
+    post = hooks.setdefault("PostToolUse", [])
+    deseado_pre = {"hooks": [{"type": "command", "command": command, "timeout": 30,
+                              "statusMessage": "refuto: comprobando la política"}],
+                   "_generado": f"{MARK}: control preventivo de refuto (todas las herramientas)."}
+    deseado_post = {"hooks": [{"type": "command", "command": f"{command} --post", "timeout": 15}],
+                    "_generado": f"{MARK}: registra el resultado de la operación. No bloquea."}
+    previos = [g for g in pre if _es_grupo_guardian(g)]
+    if (previos == [deseado_pre] and [g for g in post if _es_grupo_guardian(g)] == [deseado_post]):
+        return out + [WireResult(CODEX_HOOKS, "already")]
+    accion = "upgraded" if previos else "wired"
+    pre[:] = [g for g in pre if not _es_grupo_guardian(g)] + [deseado_pre]
+    post[:] = [g for g in post if not _es_grupo_guardian(g)] + [deseado_post]
+    if dry_run:
+        return out + [WireResult(CODEX_HOOKS, accion, "(simulación)")]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        _backup(workspace, path)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+                    newline="\n")
+    launcher.restore_ownership(workspace)
+    return out + [WireResult(CODEX_HOOKS, accion,
+                             "Codex pide revisarlo y confiar en él una vez: /hooks")]
+
+
+def _es_grupo_guardian(grupo: dict) -> bool:
+    return (MARK in str(grupo.get("_generado", ""))
+            or any(_is_guard_hook(h) for h in grupo.get("hooks", [])))
+
+
+def audit_codex(workspace: Path) -> dict:
+    path = workspace / CODEX_HOOKS
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"wired": False, "reason": f"falta {CODEX_HOOKS}", "human_step": ""}
+    for g in (doc.get("hooks") or {}).get("PreToolUse") or []:
+        if _es_grupo_guardian(g) and not g.get("matcher"):
+            return {"wired": True,
+                    "reason": f"{CODEX_HOOKS}: PreToolUse sobre todas las herramientas",
+                    "human_step": "abra `codex` aquí, confíe en el proyecto y apruebe el gancho "
+                                  "en /hooks (Codex lo exige una vez por definición)"}
+    return {"wired": False, "reason": f"{CODEX_HOOKS} sin PreToolUse del guardián sobre todas "
+                                      f"las herramientas", "human_step": ""}
+
+
+# ── OpenCode ──────────────────────────────────────────────────────────────────────────
+#
+# OpenCode 2.x carga sola cualquier `.js` de `.opencode/plugins/`. Medido el 2026-11-19 con
+# 2.1.1: lanzar un error en `ctx.tool.hook("execute.before")` impide la herramienta, y el
+# evento trae `{tool, input:{path, content|oldString/newString|command}}`. `execute` es un
+# intérprete aislado (sin `require`, `Bun` ni `process`) que no alcanza el disco.
+#
+# El plugin no tiene dependencias npm: sólo `node:child_process`, que el runtime de OpenCode
+# trae. Si no puede ejecutar el guardián, o el guardián tarda, BLOQUEA: un guardián que no
+# responde no aprueba.
+OPENCODE_PLUGIN = ".opencode/plugins/refuto-guard.js"
+
+
+def _opencode_plugin_js(workspace: Path) -> str:
+    guard = json.dumps(str(workspace / GUARD_LAUNCHER))
+    ws = json.dumps(str(workspace))
+    return f"""// GENERADO por `refuto policy wire` ({MARK}) — no editar; se sobrescribe.
+// Control preventivo de refuto para OpenCode 2.x: cada herramienta pasa por el guardián.
+import {{ spawnSync }} from "node:child_process";
+
+const GUARD = {guard};
+const WORKSPACE = {ws};
+
+function guardian(event, extra) {{
+  const carga = JSON.stringify({{ ...event, cwd: WORKSPACE }});
+  return spawnSync(GUARD, extra, {{
+    input: carga, encoding: "utf8", timeout: 30000,
+    env: {{ ...process.env, HARNESS_GUARD_RUNTIME: "opencode" }},
+  }});
+}}
+
+export default {{
+  id: "refuto-guard",
+  async setup(ctx) {{
+    await ctx.tool.hook("execute.before", async (event) => {{
+      const r = guardian(event, []);
+      if (r.error || r.status !== 0) {{
+        const motivo = (r.stderr || "").trim()
+          || (r.error ? `harness-guard: no se pudo ejecutar el guardián (${{r.error.message}}). Se BLOQUEA.`
+                      : `harness-guard: el guardián salió con ${{r.status}}. Se BLOQUEA.`);
+        throw new Error(motivo);
+      }}
+    }});
+    await ctx.tool.hook("execute.after", async (event) => {{
+      try {{ guardian(event, ["--post"]); }} catch (_) {{ /* registrar nunca bloquea */ }}
+    }});
+  }},
+}};
+"""
+
+
+def wire_opencode(workspace: Path, *, harness_root: Path, dry_run: bool = False) -> list:
+    out: list = []
+    out += _instalar_lanzador(workspace, harness_root, runtime="opencode", dry_run=dry_run)
+    path = workspace / OPENCODE_PLUGIN
+    texto = _opencode_plugin_js(workspace)
+    if path.is_file() and path.read_text(encoding="utf-8") == texto:
+        return out + [WireResult(OPENCODE_PLUGIN, "already")]
+    accion = "upgraded" if path.is_file() else "wired"
+    if dry_run:
+        return out + [WireResult(OPENCODE_PLUGIN, accion, "(simulación)")]
+    if path.is_file():
+        _backup(workspace, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(texto, encoding="utf-8", newline="\n")
+    launcher.restore_ownership(workspace)
+    return out + [WireResult(OPENCODE_PLUGIN, accion)]
+
+
+def audit_opencode(workspace: Path) -> dict:
+    path = workspace / OPENCODE_PLUGIN
+    if not path.is_file() or MARK not in path.read_text(encoding="utf-8"):
+        return {"wired": False, "reason": f"falta {OPENCODE_PLUGIN}", "human_step": ""}
+    # Un `"-refuto-guard"` (o `"-*"`) en los plugins del proyecto lo apagaría.
+    for nombre in ("opencode.json", "opencode.jsonc", ".opencode/opencode.json",
+                   ".opencode/opencode.jsonc"):
+        f = workspace / nombre
+        if f.is_file():
+            texto = f.read_text(encoding="utf-8", errors="replace")
+            if '"-refuto-guard"' in texto or '"-*"' in texto:
+                return {"wired": False, "reason": f"{nombre} desactiva el plugin refuto-guard",
+                        "human_step": ""}
+    return {"wired": True, "reason": f"{OPENCODE_PLUGIN}: execute.before sobre todas las "
+                                     f"herramientas", "human_step": ""}
+
+
+#: Lo que los `wire_*` ESCRIBEN para vigilar al agente. `compile_policy` no los declara (los
+#: escribe la instalación, no la compilación), así que sin esta lista la prueba derivada
+#: `tests/selftest/test_artefactos_del_guardian.py` no los veía: medido el 2026-11-19,
+#: `.opencode/plugins/refuto-guard.js` salía `allow` con la política de fábrica — un agente de
+#: OpenCode podía borrar el plugin que lo vigila. Un `wire_*` nuevo añade aquí su ruta.
+ARTEFACTOS_DEL_GUARDIAN = (
+    ".claude/settings.local.json", ".agents/hooks.json", KIRO_V3_HOOK_FILE, CODEX_HOOKS,
+    OPENCODE_PLUGIN, GUARD_LAUNCHER,
+)

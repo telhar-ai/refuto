@@ -586,6 +586,23 @@ def _politica_inicial(ctx, ws: Path, opts) -> tuple:
 
 # ── install ─────────────────────────────────────────────────────────────────────────
 def cmd_install(opts) -> int:
+    """`refuto install`, para personas por omisión y para máquinas con `--json`.
+
+    Con `--json` el texto humano va a stderr y stdout lleva UN documento
+    `refuto.install/v1`: así un agente o un script lee el resultado sin interpretar colores.
+    """
+    if not getattr(opts, "json", False):
+        return _cmd_install(opts)
+    import contextlib
+    informe: dict = {}
+    with contextlib.redirect_stdout(sys.stderr):
+        rc = _cmd_install(opts, informe=informe)
+    informe["exit_code"] = rc
+    print(json.dumps(informe, ensure_ascii=False, indent=2))
+    return rc
+
+
+def _cmd_install(opts, informe: dict | None = None) -> int:
     """Deja un espacio operativo de principio a fin, en un solo comando.
 
     Existe porque los pasos sueltos —`init`, `bind`, `policy wire`— dejaban un espacio a medias
@@ -624,7 +641,8 @@ def cmd_install(opts) -> int:
             "schema": "harness.manifest/v1",
             "_que_es": "Lo que este espacio declara necesitar. La otra mitad del contrato es "
                        "harness.lock.json, que dice con qué se materializó realmente.",
-            "harness": {"version": "0.2.0", "min_python": "3.10"},
+            "harness": {"version": (REPO / "VERSION").read_text(encoding="utf-8").strip(),
+                        "min_python": "3.10"},
             "workspace": {"name": ws.name, "profile": "standard"},
             "agents": {}, "gates": sorted(GATES),
             "skills": {"roots": [".claude/skills", ".kiro/skills"],
@@ -696,12 +714,19 @@ def cmd_install(opts) -> int:
     # 4 · lanzador y ganchos
     motor = _motor_para_lanzadores(opts)
     resultados = []
-    if "kiro" in detectados and (ws / ".kiro").is_dir():
+    # Kiro V3 lee `.kiro/hooks/*.json` en TODA sesión: no hace falta que el espacio ya tenga
+    # `.kiro/`. Exigirlo dejaba sin guardián al Kiro instalado de un repositorio nuevo
+    # mientras `install` decía «operativo» (medido el 2026-11-19).
+    if "kiro" in detectados:
         resultados += wire.wire_kiro_agents(ws, harness_root=motor)
     if "claude" in detectados:
         resultados += wire.wire_claude(ws, harness_root=motor)
     if "antigravity" in detectados:
         resultados += wire.wire_antigravity(ws, harness_root=motor)
+    if "codex" in detectados:
+        resultados += wire.wire_codex(ws, harness_root=motor)
+    if "opencode" in detectados:
+        resultados += wire.wire_opencode(ws, harness_root=motor)
     if not resultados:
         launcher.install(ws, harness_home=motor, runtime="claude")
     lz = launcher.check(ws)
@@ -721,17 +746,70 @@ def cmd_install(opts) -> int:
     prueba = _probar_guardian(ws)
     paso("prueba del guardián", prueba["ok"], prueba["detail"])
 
+    # 7 · la verdad por runtime: aplicado, falta un paso humano, o sin guardián
+    cobertura = _cobertura_por_runtime(ws, detectados)
+    print(R.bold("\n  Guardián por agente"))
+    for nombre, c in cobertura.items():
+        mark = {"aplicado": R.paint("✓", "32"), "paso_humano": R.paint("●", "33")}.get(
+            c["estado"], R.paint("✗", "31"))
+        print(f"  {mark} {nombre:<12} {c['estado']:<12} {R.dim(c['detalle'][:90])}")
+        if c.get("paso_humano"):
+            print(f"  {'':14} {R.paint('→ ' + c['paso_humano'], '33')}")
+
     print()
     fallos = [n for n, ok, _ in pasos if not ok]
+    sin_guardian = [n for n, c in cobertura.items() if c["estado"] == "sin_guardian"]
+    if informe is not None:
+        informe.update({
+            "schema": "refuto.install/v1", "workspace": str(ws),
+            "status": "BLOCKED" if fallos else "PASS",
+            "steps": [{"name": n, "ok": ok, "detail": d} for n, ok, d in pasos],
+            "runtimes": cobertura,
+            "next": [c["paso_humano"] for c in cobertura.values() if c.get("paso_humano")],
+        })
     if fallos:
         print(R.paint(f"  Incompleto: {', '.join(fallos)}", "33"))
         print(R.dim("  Ejecute `refuto doctor` para el detalle.\n"))
         return EXIT_BLOCKED
     print(R.paint("  Espacio operativo.", "32"))
-    print(R.dim("  Cualquier forma de abrir el agente aquí —`refuto chat`, `claude`, "
-                "`sudo claude`,\n  o la aplicación de escritorio— encuentra el contexto y el "
-                "guardián.\n"))
+    if sin_guardian:
+        print(R.paint(f"  Sin guardián en este espacio: {', '.join(sin_guardian)}. "
+                      "Esos agentes leen el contexto pero nada les impide una escritura.", "33"))
+    print(R.dim("  Comprobación en cualquier momento: `refuto policy audit`.\n"))
     return EXIT_OK
+
+
+def _cobertura_por_runtime(ws: Path, runtimes: list) -> dict:
+    """Qué agente queda gobernado de verdad, y qué paso humano falta en cada uno.
+
+    Lo lee de los MISMOS `audit_*` que `refuto policy audit`, no de lo que `install` acaba de
+    escribir: escribir un gancho y que el runtime lo aplique son dos hechos distintos.
+    """
+    from core import wire
+    pasos_humanos = {
+        "kiro": "la primera vez que abra `kiro-cli` aquí, responda «Trust» "
+                "(o lance con --trust-workspace)",
+    }
+    auditores = {
+        "claude": wire.audit_claude,
+        "kiro": wire.audit_kiro_v3,
+        "antigravity": wire.audit_antigravity,
+        "codex": wire.audit_codex,
+        "opencode": wire.audit_opencode,
+    }
+    out: dict = {}
+    for r in runtimes:
+        if r not in auditores:
+            out[r] = {"estado": "sin_guardian",
+                      "detalle": "refuto aún no engancha este agente; recibe sólo el contexto"}
+            continue
+        a = auditores[r](ws)
+        paso = a.get("human_step") or pasos_humanos.get(r, "")
+        estado = ("paso_humano" if paso else "aplicado") if a.get("wired") else "sin_guardian"
+        out[r] = {"estado": estado, "detalle": a.get("reason", "")}
+        if a.get("wired") and paso:
+            out[r]["paso_humano"] = paso
+    return out
 
 
 def _runtimes_relevantes(ws: Path, pedidos: list | None = None) -> list:
@@ -779,6 +857,7 @@ def _runtimes_presentes(ws: Path) -> list:
     out = []
     for name, binario, huella in (("claude", "claude", ".claude"),
                                   ("kiro", "kiro-cli", ".kiro"),
+                                  ("codex", "codex", ".codex"),
                                   ("gemini", "gemini", ".gemini"),
                                   ("opencode", "opencode", "opencode.json"),
                                   # Antigravity es un IDE: puede no dejar binario en el PATH.
@@ -1870,10 +1949,24 @@ def cmd_policy(opts) -> int:
                     else R.paint("✗", "31") if ag_usado else R.dim("·"))
             print(f"  Antigravity · {mark} {ag['reason']}"
                   + ("" if ag_usado else R.dim("  (sin .agents/: no se exige)")))
+            # Codex y OpenCode: se exigen si el espacio los usa (su configuración existe).
+            extra_ok = True
+            for etiqueta, auditor, usado in (
+                    ("Codex", wire.audit_codex, (ws / ".codex").is_dir()),
+                    ("OpenCode", wire.audit_opencode,
+                     (ws / ".opencode").is_dir() or (ws / "opencode.json").is_file())):
+                a = auditor(ws)
+                mark = (R.paint("✓", "32") if a["wired"]
+                        else R.paint("✗", "31") if usado else R.dim("·"))
+                print(f"  {etiqueta} · {mark} {a['reason']}"
+                      + ("" if usado or a["wired"] else R.dim("  (no se usa aquí: no se exige)")))
+                if a.get("wired") and a.get("human_step"):
+                    print(R.paint(f"      → {a['human_step']}", "33"))
+                extra_ok = extra_ok and (a["wired"] or not usado)
             print()
             ok_kiro = rep["v3"]["wired"] or (not rep["agents"]) or rep["wired"] == rep["agents"]
             ok_ag = ag["wired"] or not ag_usado
-            return EXIT_OK if ok_kiro and cl["wired"] and ok_ag else EXIT_FAIL
+            return EXIT_OK if ok_kiro and cl["wired"] and ok_ag and extra_ok else EXIT_FAIL
         if opts.action == "unwire":
             results = wire.unwire(ws)
         else:
@@ -1888,6 +1981,10 @@ def cmd_policy(opts) -> int:
                 results += enganchar(ws, harness_root=raiz_motor, dry_run=opts.dry_run)
             if "antigravity" in targets:
                 results += wire.wire_antigravity(ws, harness_root=raiz_motor, dry_run=opts.dry_run)
+            if "codex" in targets:
+                results += wire.wire_codex(ws, harness_root=raiz_motor, dry_run=opts.dry_run)
+            if "opencode" in targets:
+                results += wire.wire_opencode(ws, harness_root=raiz_motor, dry_run=opts.dry_run)
         for r in results:
             print(f"    {r.action:<9} {r.path} {R.dim(r.detail)}")
         print()
@@ -2743,6 +2840,8 @@ def build_parser() -> argparse.ArgumentParser:
     me.set_defaults(func=cmd_memory)
 
     ins = sub.add_parser("install", help="deja este espacio operativo de principio a fin")
+    ins.add_argument("--json", action="store_true",
+                     help="un documento refuto.install/v1 en stdout; el texto humano va a stderr")
     ins.add_argument("--desde-el-arbol", action="store_true", dest="desde_el_arbol",
                      help="apunta el lanzador al árbol de trabajo en vez de al motor publicado (desarrollo)")
     ins.add_argument("--agent", action="append", default=[],

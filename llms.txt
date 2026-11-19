@@ -1,0 +1,29 @@
+# refuto
+
+> Capa de gobierno para agentes de código (Claude Code, Kiro, Codex, OpenCode, Antigravity). Una política, aplicada por un único guardián en el gancho de cada agente, con evidencia encadenada. Solo biblioteca estándar de Python 3.10+. Ningún agente puede ser juez de sí mismo.
+
+## Instalar (no interactivo, para agentes y CI)
+
+1. Instalar la herramienta. Escribe solo en `~/.local`, sin sudo, en unos 30 s:
+   `curl -fsSL https://gitlab.com/telhar-ai/refuto/-/raw/main/install.sh | sh -s -- --json`
+   - stdout: un documento `refuto.bootstrap/v1` con `status`, `exit_code`, `command`, `on_path` y `next`.
+   - Salida: 0 instalado, 1 fallo, 2 requisito ausente (Python 3.10+ o git), 64 uso incorrecto.
+   - Si `on_path` es `false`, invocar por la ruta de `command`.
+2. Gobernar un repositorio, desde su raíz: `refuto install --json`.
+   - stdout: un documento `refuto.install/v1`. `runtimes.<agente>.estado` vale `aplicado`, `paso_humano` o `sin_guardian`.
+   - `next` lista los pasos que SOLO una persona puede dar. Repórtelos; no intente darlos usted. Codex, por ejemplo, exige que una persona apruebe el gancho en `/hooks`.
+3. Comprobar: `refuto policy audit`, que sale con 0 si cada agente usado tiene guardián.
+
+## Reglas para un agente que trabaja en un espacio gobernado
+
+- Un mensaje `harness-guard: BLOQUEADO` es una decisión, no un error. No lo rodee por otra herramienta, otro fichero ni otro agente.
+- No edite `.harness/`, `.claude/`, `.kiro/`, `.codex/`, `.opencode/`, `.agents/` ni `opencode.json`: son la política y los ganchos que lo vigilan.
+- Estados: PASS, FAIL, BLOCKED, NOT_EXECUTABLE, NOT_APPLICABLE, INCONCLUSIVE. Un ámbito vacío nunca aprueba.
+
+## Documentos
+
+- [INSTALL.md](INSTALL.md): instalación, la vía corta y la manual, qué escribe en cada agente, y cómo deshacerla.
+- [README.md](README.md): qué es y cómo funciona.
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md): problemas frecuentes.
+- [AGENTS.md](AGENTS.md): reglas para agentes que trabajan en ESTE repositorio.
+- [docs/assurance/FORMAL-MODEL.md](docs/assurance/FORMAL-MODEL.md): el modelo de estados y evidencia.

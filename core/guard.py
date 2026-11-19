@@ -120,11 +120,15 @@ _SHAPES = {
         "cwd": ("cwd",),
         "structured": False,
     },
+    # `opencode` — 1.x mandaba `args.*`; 2.x (medido 2.1.1, 2026-11-19, evento de
+    # `ctx.tool.hook("execute.before")`) manda `{"tool","input":{"path","content"|
+    # "oldString"/"newString"|"command"}}`. Se leen las dos.
     "opencode": {
         "tool": ("tool", "tool_name", "name"),
-        "path": ("args.filePath", "args.path", "path"),
-        "content": ("args.content", "args.newString", "content"),
-        "command": ("args.command", "command"),
+        "path": ("input.path", "input.filePath", "args.filePath", "args.path", "path"),
+        "content": ("input.content", "input.newString", "args.content", "args.newString",
+                    "content"),
+        "command": ("input.command", "args.command", "command"),
         "cwd": ("cwd",),
         "structured": False,
     },

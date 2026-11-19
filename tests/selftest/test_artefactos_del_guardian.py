@@ -45,6 +45,9 @@ def _artefactos() -> list:
         compilado = spec.compile_policy(pol) or {}
         for ruta in (compilado.get("artifacts") or {}):
             pares.append((spec.name, ruta))
+    # Y lo que escribe la INSTALACIÓN (`core.wire`), que `compile_policy` no declara.
+    from core.wire import ARTEFACTOS_DEL_GUARDIAN
+    pares += [("wire", ruta) for ruta in ARTEFACTOS_DEL_GUARDIAN]
     return pares
 
 

@@ -1,5 +1,54 @@
 # Instalación
 
+## Vía corta (recomendada)
+
+```bash
+curl -fsSL https://gitlab.com/telhar-ai/refuto/-/raw/main/install.sh | sh
+cd /ruta/a/su/repositorio && refuto install
+```
+
+La primera línea deja `refuto` en `~/.local` (sin sudo), en unos 30 s. El instalador:
+1. Busca un Python 3.10 o superior.
+2. Clona el código.
+3. Pasa la autoprueba rápida (si falla, no instala).
+4. Publica el motor.
+5. Enlaza `~/.local/bin/refuto`.
+
+Si `~/.local/bin` no está en su PATH, el instalador le da la línea exacta (o la añade con `--modify-path`).
+
+La segunda línea gobierna un repositorio. Al terminar dice **por cada agente** si quedó:
+- **aplicado**: el guardián actúa.
+- **con paso humano**: falta algo que solo usted puede hacer, por ejemplo aprobar el gancho en Codex con `/hooks` o responder «Trust» en Kiro.
+- **sin guardián**: ese agente solo recibe el contexto.
+
+| Para | Orden |
+|---|---|
+| leerlo antes de ejecutarlo | `curl -fsSL …/install.sh -o install.sh && less install.sh && sh install.sh` |
+| fijar una versión | `sh install.sh --ref <etiqueta-o-commit>` |
+| máquinas y agentes | `sh install.sh --json` y `refuto install --json`: un documento JSON en stdout, el texto en stderr |
+| verificación completa del motor (≈13 min) | `sh install.sh --full-verify`, o después `refuto engine publish` |
+| actualizar | repetir la primera línea (solo actualiza lo que él instaló, y nunca encima de cambios locales) |
+| desinstalar | `sh install.sh --uninstall` (los espacios se desgobiernan con `refuto policy unwire`) |
+
+Códigos de salida del instalador: `0` instalado · `1` fallo · `2` requisito ausente · `64` uso incorrecto.
+
+### Qué agente queda gobernado y cómo
+
+| Agente | Qué escribe `refuto install` | Paso humano |
+|---|---|---|
+| Claude Code | `.claude/settings.local.json` (fusionado) | ninguno |
+| Kiro CLI V3 / IDE | `.kiro/hooks/harness-guard.json` | responder «Trust» la primera vez (o `--trust-workspace`) |
+| Codex | `.codex/hooks.json` | confiar en el proyecto y aprobar el gancho en `/hooks`: Codex lo exige y refuto no se concede esa confianza |
+| OpenCode 2.x | `.opencode/plugins/refuto-guard.js` (sin dependencias) | ninguno |
+| Antigravity | `.agents/hooks.json` | ninguno |
+| Gemini CLI | solo `GEMINI.md` | **sin guardián**: refuto aún no lo engancha |
+
+Cada guardián **falla cerrado**: si no encuentra el motor, bloquea en vez de aprobar.
+
+---
+
+## Vía manual, paso a paso
+
 Lo que sigue está escrito para una **máquina limpia**: sin `pip`, sin entorno virtual, sin
 alias heredados. Cada paso trae la comprobación que dice si funcionó.
 
@@ -148,7 +197,9 @@ dé por bueno porque `policy audit` diga que sí.
 |---|---|
 | `<espacio>/.harness/` | política, manifiesto, lock, vínculo, guardián, evidencia y estado |
 | `<espacio>/.claude/settings.local.json` | el gancho, **fusionado** con lo que ya hubiera (hay copia en `.harness/backup/`) |
-| `<espacio>/.kiro/agents/*.json` | `hooks.preToolUse` de cada agente de Kiro |
+| `<espacio>/.kiro/hooks/harness-guard.json` | el gancho de Kiro V3, para toda sesión del espacio |
+| `<espacio>/.codex/hooks.json` | el gancho de Codex, **fusionado** con los que ya hubiera |
+| `<espacio>/.opencode/plugins/refuto-guard.js` | el plugin de OpenCode |
 | `<espacio>/CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.kiro/steering/zz-harness.md` | un **bloque delimitado** con el contexto; lo de fuera de los marcadores no se toca |
 
 Nada se escribe fuera del espacio salvo las raíces declaradas en
