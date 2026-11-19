@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Adapter de OpenCode. Verificado contra 1.2.27 el 2026-08-27.
+"""Adapter de OpenCode. Verificado contra 1.2.27 el 2026-08-27; el guardián, contra 2.1.1 el
+2026-11-19 (plugin `execute.before`: lanzar un error impide la herramienta).
 
 Habla ACP (`opencode acp`, handshake comprobado) y es el único de los cinco con **servidor
 persistente y API HTTP** (`opencode serve`), lo que lo hace el candidato natural para
@@ -35,9 +36,10 @@ class OpenCodeAdapter(AgentSpec):
             "artifacts": {"opencode.harness.json":
                           json.dumps(doc, ensure_ascii=False, indent=2) + "\n"},
             "unenforceable": [
-                "guardia de contenido antes de escribir: no consta un mecanismo de hook "
-                "PreToolUse en 1.2.27 (NO VERIFICADO); mientras no se verifique, la política de "
-                "contenido en OpenCode se considera NO aplicada",
+                "lista de denegación declarativa de `permission`: se genera aparte "
+                "(`opencode.harness.json`) y no se fusiona sola; el control efectivo es el "
+                "plugin `.opencode/plugins/refuto-guard.js` (`refuto install`), verificado "
+                "contra OpenCode 2.1.1 el 2026-11-19 con efecto observable",
             ],
             "notes": ["El artefacto se genera aparte de `opencode.json` para no pisar "
                       "configuración escrita a mano; hay que fusionarlo a conciencia."],

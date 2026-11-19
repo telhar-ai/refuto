@@ -142,11 +142,10 @@ class CodexAdapter(AgentSpec):
         ejecute.
 
         Lo que sigue sin aplicar, y **esto** es lo que mantiene la fila en `unenforceable`:
-        `compile_policy` no ESCRIBE ese `hooks.json`. Refuto no tiene `wire_codex` —sólo
-        `wire_claude`, `wire_kiro_agents` y `wire_antigravity`—, así que el gancho lo
-        instala hoy una persona. Un espacio con Codex sin ese fichero no tiene guardián por
-        mucho que el guardián sepa hablar su dialecto, y declarar la guardia aplicada porque
-        el protocolo está resuelto sería el mismo verde falso de antes con otra excusa.
+        desde el 2026-11-19 `core.wire.wire_codex` escribe `.codex/hooks.json`, pero Codex no lo
+        ejecuta hasta que la persona confía en el proyecto y aprueba el gancho en `/hooks`
+        (la confianza se guarda contra su hash). refuto no se concede esa confianza a sí mismo:
+        sería saltarse el control de Codex. Escrito no es aplicado, y se declara.
         """
         modo = "workspace-write" if policy.protected_paths else "read-only"
         aprobacion = "on-request" if policy.command_ask else "never"
@@ -178,10 +177,10 @@ class CodexAdapter(AgentSpec):
                       "es el guardián por `PreToolUse`, si `.codex/hooks.json` está instalado."),
         }
         unenforceable = [
-            "guardia de contenido (secretos, datos personales) antes de escribir: el gancho "
-            "`PreToolUse` de Codex SÍ está verificado (0.166.0) y el guardián responde su "
-            "dialecto, pero `compile_policy` no escribe `.codex/hooks.json` y refuto no "
-            "tiene `wire_codex`: lo instala una persona. Hasta que lo haga, no está aplicada",
+            "guardia de contenido y de rutas (`.codex/hooks.json`, escrito por `refuto install` / "
+            "`policy wire --agent codex`): Codex sólo lo aplica en un proyecto de confianza y "
+            "cuando la persona aprueba el gancho en /hooks —la confianza va contra su hash—. "
+            "Hasta esa aprobación, escrito pero NO aplicado; `refuto policy audit` lo recuerda",
             "protección por ruta DENTRO del espacio de trabajo: el sandbox `workspace-write` "
             "concede el espacio entero; no hay lista de rutas protegidas que compilar",
             f"denegación de órdenes ({len(policy.command_deny)} patrones): se cubre con "

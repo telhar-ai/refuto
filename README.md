@@ -21,32 +21,18 @@ un contrato de estados donde «no pude comprobarlo» no acaba en verde.
 
 La regla que ordena el resto: **un agente no puede ser juez de sí mismo.**
 
-## Arranque en 60 segundos, en una máquina limpia
+## Arranque en un minuto
 
 ```bash
-python3 --version            # hace falta 3.10 o superior
-git clone <url-del-repositorio> refuto
-cd refuto
-python3 refuto.py doctor     # qué hay en esta máquina y qué funciona de verdad
-python3 refuto.py selftest   # el juez se prueba a sí mismo
+curl -fsSL https://gitlab.com/telhar-ai/refuto/-/raw/main/install.sh | sh   # ~30 s, sin sudo
+cd /ruta/a/su/repositorio && refuto install                                   # gobierna ese repo
 ```
 
-**Aviso para macOS:** `/usr/bin/python3` es **3.9.6** en macOS 15 y 26, y no sirve. Compruébelo
-con `python3 --version` antes que nada; si sale `3.9.x`, instale 3.10+ (`brew install python@3.12`
-u otro medio) y use ese intérprete. Con 3.9 algunos subcomandos arrancan y fallan más tarde, que
-es el peor de los modos de fallar. Los detalles, en [`INSTALL.md`](INSTALL.md).
-
-Después, sobre el espacio que quiera gobernar:
-
-```bash
-cd /ruta/al/espacio
-python3 /ruta/a/refuto/refuto.py install   # política, vínculo, guardián y contexto
-python3 /ruta/a/refuto/refuto.py verify    # ejecuta las puertas y emite evidencia
-```
-
-El resto de la documentación escribe `refuto verify` a secas. Para que eso sea un comando y no
-una abreviatura, ponga `bin/` en el `PATH`; si no, escriba `python3 /ruta/a/refuto/refuto.py` en
-su lugar. Ver [`INSTALL.md`](INSTALL.md).
+`refuto install` termina diciendo, agente por agente, si el guardián quedó aplicado, si falta un
+paso que sólo usted puede dar (Codex exige aprobar su gancho en `/hooks`), o si ese agente no
+tiene guardián. Para máquinas y agentes, los dos comandos aceptan `--json`. Detalle, versiones
+fijadas, desinstalación y la vía manual: [`INSTALL.md`](INSTALL.md). Para agentes de IA:
+[`llms.txt`](llms.txt).
 
 ## Las tres capas
 
@@ -157,7 +143,7 @@ probado por la suite automática · `E4` observado en ejecución, fechado.
 |---|---|---|
 | Línea base histórica del runner anterior | **E3 · FAIL** | `python3 refuto.py selftest` → **1501/1502**, **1 fallan**, según el contador anterior que incluía omisiones y fallos esperados. Desglose: 1485 éxitos ordinarios, 1 fallo, 12 omisiones, 4 fallos esperados. Corrida 2026-10-31, máquina M1, macOS arm64, Python 3.15.0, base `ec40977` con huellas de fuentes iguales al inicio y al cierre. El fallo comparaba el denominador histórico con el censo actual; se corrigió separando esos ámbitos. Esta fila conserva el resultado histórico, no declara el resultado de un árbol posterior. |
 | **Una firma de testigo forjada se ignoraba en silencio**, y las pruebas que decían cubrirla pasaban por el motivo equivocado | **E4** | `core/protocol.py` leía `evidence_requirements` sólo DENTRO de `claim`; `test_V13_fake_ed25519_witness_signature` y `test_E2E_F_malicious_agent_combined_attack` lo mandaban en la **raíz de `params`**, donde no se lee. Medido con `gates.base.run_all` fijado en `PASS` para apartar el ruido de puertas: la forma de la raíz daba **`PASS` y `can_advance=True`** — idéntico a no mandar testigo alguno— frente a `FAIL`/`False` de la forma normativa (`docs/11-protocol.md` §2.1, `adapters/aidlc_bridge.ts::Claim`). El `BLOCKED` que se observaba venía de las puertas, no del control. Arreglado rechazando la forma mal puesta con `INVALID_PARAMS` en vez de tolerar las dos, y la guarda se comprobó **portante**: neutralizándola en memoria, sin tocar el fichero, V13 cae. Mismo diagnóstico destapó que `test_p6_mutated_evidence_invalidates_decision` era **vacua** —usaba `witness_signature`/`witness_public_key` sin el sufijo `_hex` que el protocolo lee, y sólo afirmaba sobre `can_advance`, ya `False` por las puertas—: pasaba igual con firma válida y sin firma. Las tres llevan ahora **control negativo**. 2026-09-30, macOS arm64 |
-| Reparto de la suite | **E2** | unit 708 · contract 96 · selftest 97 · adversarial 785 = **1686**, según el cargador de `unittest`. Censo estructural mediante `python3 scripts/check_mediciones.py`, 2026-11-08; independiente de máquina y distinto del denominador de una corrida histórica. |
+| Reparto de la suite | **E2** | unit 719 · contract 96 · selftest 97 · adversarial 791 = **1703**, según el cargador de `unittest`. Censo estructural mediante `python3 scripts/check_mediciones.py`, 2026-11-08; independiente de máquina y distinto del denominador de una corrida histórica. |
 | **Hay 4 defectos abiertos, y están escritos** | **E4** | `tests/adversarial/test_brechas_de_assurance.py` — seis brechas medidas el 2026-09-25, cada una con su reproducción. Quedan **4** con `@unittest.expectedFailure`: se cerraron **R-02** (C-02), **R-03** (admisión), las **dos de R-01** (resolución de efectos) y **R-04** (identidad de objeto, **con una retractación de alcance del 2026-09-30**: la identidad atestigua en todas las plataformas, pero **distinguir** una sustitución que reúsa el inodo es `NOT_APPLICABLE` en ext4 — se midió sólo en APFS y se afirmó para todas; ver `docs/assurance/REMEDIATION-LOG.md` §R-04 · RETRACTACIÓN), y sus reproducciones siguen ahí como regresión permanente, sin el decorador y con las mismas cargas. No rompen la corrida y **el día que alguien las cierre, `unittest` lo reporta como `unexpectedSuccess` y `tests/runner.py` invalida la corrida**: el arreglo no puede pasar inadvertido. Verde aquí no significa «sin defectos conocidos» |
 | **Estas cifras siguen dando eso** | **E3** | `python3 scripts/check_mediciones.py` compara la tabla con el árbol y CI lo ejecuta. Se añadió el 2026-09-25 porque las anteriores llevaban cinco commits desfasadas **con fecha del día**: declaraban 685 pruebas y 13 controles cuando eran 748 y 14 |
 | La suite pasa en **Linux** y en **Python 3.10**, el mínimo declarado | **E4** | GitHub Actions, corrida [36186362072](https://github.com/osvalois/refuto/actions/runs/36186362072) sobre `cc7278a` (PR [#6](https://github.com/osvalois/refuto/pull/6)), `ubuntu-latest`, matriz 3.10 y 3.13. **5 trabajos en verde**, incluido el preflight completo. 2026-09-25 |
