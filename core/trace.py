@@ -131,10 +131,12 @@ class TraceGraph:
             "qualified_identifiers": self.qualified_identifiers,
             "malformed_identifiers": self.malformed_identifiers,
             "assurance": "structural citations only; test behavior is not evaluated",
+            "requirement_identity": "nearest repository/worktree path plus local identifier; workspace root keeps local IDs",
         }
 
 
-def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int) -> None:
+def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int,
+                namespace: str = "") -> None:
     for match in ID_TOKEN.finditer(line):
         rid = match.group(0)
         if not ANY_ID.fullmatch(rid):
@@ -146,9 +148,36 @@ def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int) ->
             target = g.qualified_identifiers if qualifier else g.malformed_identifiers
             target.append(entry)
             continue
+        key = f"{namespace}::{rid}" if namespace else rid
         if kind == "requirement":
-            (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(rid)
-        g.links.append(Link(rid, kind, where, number, line.strip()[:120]))
+            (g.stories if STORY_ID.fullmatch(rid) else g.requirements).add(key)
+        g.links.append(Link(key, kind, where, number, line.strip()[:120]))
+
+
+def _namespace(path: Path, workspace: Path, cache: dict) -> str:
+    """Repository/worktree paths are independent requirement scopes.
+
+    The workspace itself retains the single-repository ID format. A nested .git
+    file is a worktree boundary just as a .git directory is a repository boundary.
+    Never let a test in another tree redeem a requirement with the same short ID.
+    No files, declarations or citations are removed from the indexed universe.
+    """
+    directory, root = path.absolute().parent, workspace.absolute()
+    visited = []
+    while directory != root and directory != directory.parent:
+        if directory in cache:
+            namespace = cache[directory]
+            break
+        visited.append(directory)
+        if (directory / ".git").exists():
+            namespace = directory.relative_to(root).as_posix()
+            break
+        directory = directory.parent
+    else:
+        namespace = ""
+    for parent in visited:
+        cache[parent] = namespace
+    return namespace
 
 
 def _iter_files(root: Path):
@@ -162,6 +191,7 @@ def _iter_files(root: Path):
 def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/requisitos.md",
                                                    "**/insumos/02-historias/*.md")) -> TraceGraph:
     g = TraceGraph()
+    namespaces = {}
 
     # 1 · qué requisitos EXISTEN. Se leen sólo de los documentos de especificación: un
     #     requisito nace en la especificación, no en el sitio donde alguien lo mencionó.
@@ -169,8 +199,10 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
         for path in workspace.glob(pattern):
             if not path.is_file() or any(p in SKIP_DIRS for p in path.parts):
                 continue
+            namespace = _namespace(path, workspace, namespaces)
             for n, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-                _index_line(g, line, "requirement", _rel(path, workspace), n)
+                _index_line(g, line, "requirement", _rel(path, workspace), n,
+                            namespace)
 
     # 2 · dónde se CITAN, y con qué papel.
     for path in _iter_files(workspace):
@@ -190,14 +222,21 @@ def build(workspace: Path, *, spec_globs: tuple = ("**/requirements.md", "**/req
         kind = ("test" if is_test else
                 "task" if path.name in ("tasks.md", "tareas.md", "plan.md") else
                 "criterion" if ext in TEXT_EXT else "code")
+        namespace = _namespace(path, workspace, namespaces)
         for n, line in enumerate(text.splitlines(), 1):
-            _index_line(g, line, kind, rel, n)
+            _index_line(g, line, kind, rel, n, namespace)
     return g
 
 
 def commits_for(workspace: Path, requirement: str, *, limit: int = 20) -> list:
     """Commits que citan un requisito. Responde a «¿qué entrega contiene este cambio?»."""
     try:
+        if "::" in requirement:
+            namespace, requirement = requirement.rsplit("::", 1)
+            scoped = (workspace / namespace).resolve()
+            if not scoped.is_relative_to(workspace.resolve()):
+                return []
+            workspace = scoped
         p = subprocess.run(
             ["git", "-C", str(workspace), "log", f"--grep={requirement}", "--oneline",
              f"-{limit}"], capture_output=True, **TEXT_IO, timeout=30)
@@ -213,6 +252,8 @@ def answer(workspace: Path, requirement: str) -> dict:
     return {
         "requirement": requirement,
         "exists": requirement in g.requirements,
+        "scoped_candidates": sorted(r for r in g.requirements
+                                    if r.endswith("::" + requirement)),
         "declared_in": [f"{l.where}:{l.line}" for l in idx.get("requirement", [])],
         "implemented_by": [f"{l.where}:{l.line}" for l in idx.get("code", [])],
         "tested_by": [f"{l.where}:{l.line}" for l in idx.get("test", [])],
