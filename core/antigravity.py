@@ -57,16 +57,18 @@ ORDENES = {
 #: Pistas de nombre de argumento que designan una ruta.
 _PISTAS_RUTA = ("file", "path", "directory", "target", "source", "destination", "dest")
 #: Argumentos que traen contenido a escribir (para las formas de credencial).
-_CONTENIDO = ("CodeContent", "ReplacementContent", "Content", "content")
+_CONTENIDO = ("CodeContent", "ReplacementContent", "Replacement", "Content", "content")
 
 
-def _rutas(args: dict) -> list:
+def _rutas(args: dict, *, ignorar: tuple = ()) -> list:
     """Todo argumento de texto cuyo nombre sugiere ruta y cuyo valor parece una."""
     salida = []
     for clave, valor in (args or {}).items():
         if not isinstance(valor, str) or not valor.strip():
             continue
         k = clave.lower()
+        if k in ignorar:
+            continue
         if any(p in k for p in _PISTAS_RUTA) and ("/" in valor or "." in valor):
             if "content" in k:          # `TargetContent` es texto a buscar, no una ruta
                 continue
@@ -84,7 +86,10 @@ def _contenido(args: dict) -> str:
 
 def espacio(payload: dict) -> str:
     rutas = payload.get("workspacePaths") or []
-    return rutas[0] if rutas and isinstance(rutas[0], str) else ""
+    if rutas and isinstance(rutas[0], str):
+        return rutas[0]
+    cwd = payload.get("cwd")
+    return cwd if isinstance(cwd, str) else ""
 
 
 def hechos(payload: dict) -> tuple[str, list]:
@@ -107,7 +112,7 @@ def hechos(payload: dict) -> tuple[str, list]:
     if nombre == "read_file":
         # La lectura nativa nueva tiene un canal propio: no es una escritura,
         # pero tampoco una exención de los controles sobre credenciales.
-        claves = ("file_path", "filePath", "path", "AbsolutePath")
+        claves = ("Path", "file_path", "filePath", "path", "AbsolutePath")
         rutas = [args[k] for k in claves if isinstance(args.get(k), str)
                  and args[k].strip()]
         ilegibles = [k for k in claves if k in args and
@@ -122,7 +127,12 @@ def hechos(payload: dict) -> tuple[str, list]:
     if nombre == "git_commit":
         return nombre, [dict(base, command="git commit")]
     contenido = _contenido(args)
-    return nombre, [dict(base, path=r, content=contenido) for r in _rutas(args)]
+    # `edit_file` lleva el texto antiguo en `Target` (equivalente a `TargetContent`) y el
+    # destino real en `Path`; tomar `Target` por ruta bloqueaba ediciones que mencionaban
+    # `.harness/policy.json` en código o comentarios.
+    ignorar = ("target",) if nombre == "edit_file" else ()
+    return nombre, [dict(base, path=r, content=contenido)
+                    for r in _rutas(args, ignorar=ignorar)]
 
 
 def responder(decision: str, motivo: str) -> str:

@@ -127,6 +127,35 @@ class TestInstallDiceLaVerdad(unittest.TestCase):
         self.assertTrue((ws / ".kiro/hooks/harness-guard.json").is_file())
         self.assertTrue(doc["next"])
 
+    def test_upgrade_recablea_codex_y_opencode_y_kiro_compila_asterisco(self):
+        from adapters.kiro import SPEC
+        from core.policy import Policy
+        comp = SPEC.compile_policy(Policy.default())
+        hook_doc = json.loads(comp["artifacts"][".kiro/hooks/harness-guard.json"])
+        self.assertEqual(hook_doc["hooks"][0]["matcher"], "*")
+
+        import refuto
+        tmp, ws = _ws()
+        self.addCleanup(tmp.cleanup)
+        viejo = ws.parent / "motor-viejo"
+        viejo.mkdir(exist_ok=True)
+        (ws / ".harness" / "harness.manifest.json").write_text(
+            json.dumps({"harness": {"version": "0.2.0", "name": "demo"}}), encoding="utf-8")
+        (ws / ".harness" / "policy.json").write_text(
+            json.dumps({"schema": "harness.policy/v1", "name": "demo", "version": "1"}),
+            encoding="utf-8")
+        wire.wire_codex(ws, harness_root=viejo)
+        wire.wire_opencode(ws, harness_root=viejo)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = refuto.main(["--workspace", str(ws), "upgrade", "--apply"])
+        self.assertEqual(rc, 0)
+        texto = buf.getvalue()
+        self.assertIn("codex", texto)
+        self.assertIn("opencode", texto)
+        meta = json.loads((ws / ".harness/bin/installed.json").read_text(encoding="utf-8"))
+        self.assertNotEqual(meta["harness_home"], str(viejo))
+
 
 if __name__ == "__main__":
     unittest.main()

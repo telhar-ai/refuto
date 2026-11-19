@@ -214,5 +214,44 @@ class TestInstalacion(unittest.TestCase):
                         f"install no enganchó Antigravity: {p.stdout[-400:]}")
 
 
+class TestContratosHerramientasNuevas(_Espacio):
+    def test_read_file_con_Path_permite_politica_y_pide_secreto(self):
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file",
+                                           Path=str(self.ws / ".harness/policy.json")))
+        self.assertEqual(_decision(out), "allow", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file", Path=str(self.ws / ".env")))
+        self.assertEqual(_decision(out), "ask", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "read_file"))
+        self.assertEqual(_decision(out), "ask", out)
+
+    def test_edit_file_no_confunde_target_y_escanea_replacement(self):
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / "README.md"),
+                                           Target="revisa .harness/policy.json",
+                                           Replacement="# ok\n"))
+        self.assertEqual(_decision(out), "allow", out)
+        pem = ("-----BEGIN RSA PRIVATE " + "KEY-----\n"
+               "MIIEowIBAAKCAQEA1234567890abcdef\n"
+               "-----END RSA PRIVATE " + "KEY-----")
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / "README.md"),
+                                           Target="# ok\n",
+                                           Replacement=pem))
+        self.assertEqual(_decision(out), "deny", out)
+        rc, out, _ = _guard(self.ws, _tool(self.ws, "edit_file",
+                                           Path=str(self.ws / ".harness/policy.json"),
+                                           Target="{}", Replacement='{"x":1}'))
+        self.assertEqual(_decision(out), "deny", out)
+
+    def test_wire_antigravity_devuelve_lanzador_y_gancho(self):
+        from core import wire
+        res1 = wire.wire_antigravity(self.ws, harness_root=ROOT)
+        self.assertIn(wire.BIN_LANZADOR, [r.path for r in res1])
+        self.assertIn(".agents/hooks.json", [r.path for r in res1])
+        res_seco = wire.wire_antigravity(Path(tempfile.mkdtemp(prefix="harness-ag-seco-")),
+                                         harness_root=ROOT, dry_run=True)
+        self.assertIn(wire.BIN_LANZADOR, [r.path for r in res_seco])
+
+
 if __name__ == "__main__":
     unittest.main()

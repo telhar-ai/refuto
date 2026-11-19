@@ -69,7 +69,36 @@ _ESCRITURA = {
     # sitio con `newStr`. El borrado no tiene herramienta propia: va por `execute_bash`.
     "kiro": ("fs_write", "fsWrite", "str_replace", "strReplace", "fsReplace", "fsAppend"),
     "gemini": ("write_file", "replace", "edit"),
-    "opencode": ("edit", "write"),
+    # OpenCode 2.1.1 (medido en binario y sesión real, 2026-11-19): `patch` reemplaza a
+    # `apply_patch` y transporta el sobre completo en `input.patchText`.
+    "opencode": ("edit", "write", "patch", "apply_patch"),
+}
+
+#: Herramientas cuyo argumento principal es un sobre de parche unificado y no una ruta suelta.
+_HERRAMIENTAS_SOBRE = {
+    "codex": ("apply_patch",),
+    "opencode": ("patch", "apply_patch"),
+}
+
+#: Herramientas de LECTURA con ruta obligatoria. Sin distinguirlas de una clave `path`
+#: genérica, `evaluate` las evalúa como `decide_write` y bloquea leer `.harness/policy.json`
+#: o archivos fuera del espacio (medido contra kiro-cli 3.5.0 y opencode 2.1.1, 2026-11-19).
+_LECTURA_RUTA_OBLIGATORIA = {
+    "codex": ("Read", "read_file"),
+    "claude": ("Read",),
+    "kiro": ("read_file", "fs_read", "fsRead"),
+    "gemini": ("read_file",),
+    "opencode": ("read",),
+}
+
+#: Herramientas de búsqueda/listado cuya `path` es opcional: si viene, se audita como lectura
+#: (`secret_read_deny`); si falta, no exige ruta ni entra por escritura.
+_LECTURA_RUTA_OPCIONAL = {
+    "codex": ("Glob", "Grep", "LS"),
+    "claude": ("Glob", "Grep", "LS"),
+    "kiro": ("glob", "grep", "list_directory", "fs_list"),
+    "gemini": ("glob", "search_file_content", "list_directory"),
+    "opencode": ("glob", "grep", "list"),
 }
 
 _SHAPES = {
@@ -129,6 +158,7 @@ _SHAPES = {
         "content": ("input.content", "input.newString", "args.content", "args.newString",
                     "content"),
         "command": ("input.command", "args.command", "command"),
+        "patch": ("input.patchText", "args.patchText", "patchText"),
         "cwd": ("cwd",),
         "structured": False,
     },
@@ -317,7 +347,39 @@ def normalize(runtime: str, payload: dict) -> dict:
     shape = _SHAPES.get(runtime, _SHAPES["kiro"])
     campos = {n: _campo(payload, shape[n])
               for n in ("tool", "path", "content", "command", "cwd")}
-    return {
+    if "patch" in shape:
+        campos["patch"] = _campo(payload, shape["patch"])
+    tool = campos["tool"][0]
+    es_sobre = tool in _HERRAMIENTAS_SOBRE.get(runtime, ())
+    es_lectura_req = tool in _LECTURA_RUTA_OBLIGATORIA.get(runtime, ())
+    es_lectura_opt = tool in _LECTURA_RUTA_OPCIONAL.get(runtime, ())
+
+    sobre = ""
+    if es_sobre:
+        sobre = (campos["patch"][0] if "patch" in campos and campos["patch"][0]
+                 else campos["command"][0])
+        rutas_sobre = _rutas_apply_patch(sobre)
+        path_val = (rutas_sobre[:1] or [campos["path"][0]])[0]
+        paths_val = rutas_sobre
+        content_val = _contenido_apply_patch(sobre) or campos["content"][0]
+        read_paths_val = None
+    elif es_lectura_req:
+        path_val = ""
+        paths_val = []
+        content_val = campos["content"][0]
+        read_paths_val = [campos["path"][0]] if campos["path"][0] else []
+    elif es_lectura_opt:
+        path_val = ""
+        paths_val = []
+        content_val = campos["content"][0]
+        read_paths_val = [campos["path"][0]] if campos["path"][0] else None
+    else:
+        path_val = campos["path"][0]
+        paths_val = [campos["path"][0]] if campos["path"][0] else []
+        content_val = campos["content"][0]
+        read_paths_val = None
+
+    fact = {
         **_native_identity(runtime, payload),
         "runtime": runtime,
         # `payload` sin una sola clave significa que el gancho no entregó carga: modo directo
@@ -332,21 +394,12 @@ def normalize(runtime: str, payload: dict) -> dict:
         # el nombre ya extraído, para que `evaluate` pueda exigirle ruta. Sin esto, una `Write`
         # cuya ruta viaja en una clave que `_SHAPES` no lista sale `allow` sin que nadie mire:
         # los campos que conocemos están ausentes —no ilegibles— y ausente es legítimo.
-        "escribe": campos["tool"][0] in _ESCRITURA.get(runtime, ()),
-        "tool": campos["tool"][0],
-        # `apply_patch` no trae ruta: la trae DENTRO del sobre, en `command`. Sin esto el
-        # hecho sale sin ruta y una herramienta de escritura sin ruta se aprobaba.
-        "path": (_rutas_apply_patch(campos["command"][0])[:1] or [campos["path"][0]])[0]
-                if campos["tool"][0] == "apply_patch" else campos["path"][0],
-        # TODOS los destinos. Un solo sobre puede tocar varios ficheros y basta con que UNO
-        # esté protegido para que la operación entera no se apruebe.
-        "paths": (_rutas_apply_patch(campos["command"][0])
-                  if campos["tool"][0] == "apply_patch"
-                  else ([campos["path"][0]] if campos["path"][0] else [])),
-        # El contenido de un sobre viaja DENTRO de `command`, no en `tool_input.content`.
-        # Sin esto `decide_write` recibía cadena vacía y `block_secret_content` no miraba nada.
-        "content": (_contenido_apply_patch(campos["command"][0]) or campos["content"][0]
-                    if campos["tool"][0] == "apply_patch" else campos["content"][0]),
+        "escribe": tool in _ESCRITURA.get(runtime, ()),
+        "es_sobre": es_sobre,
+        "tool": tool,
+        "path": path_val,
+        "paths": paths_val,
+        "content": content_val,
         "command": campos["command"][0],
         "cwd": campos["cwd"][0],
         # El sujeto. Ningún runtime lo trae en la carga del gancho, así que se lee del
@@ -356,6 +409,9 @@ def normalize(runtime: str, payload: dict) -> dict:
         "role": os.environ.get("HARNESS_ROLE", ""),
         "structured_reply": shape["structured"],
     }
+    if read_paths_val is not None:
+        fact["read_paths"] = read_paths_val
+    return fact
 
 
 def _capacidades(rol: str) -> tuple:
@@ -452,7 +508,7 @@ def evaluate(policy: Policy, workspace: Path, fact: dict):
     # No se pierde ninguna comprobación: lo que se retira es un análisis que no era aplicable, no
     # un control. Si algún runtime enviara una orden de verdad junto al sobre, aparecería como
     # `command` de una herramienta que no es `apply_patch`.
-    es_sobre = fact.get("tool") == "apply_patch"
+    es_sobre = fact.get("es_sobre", fact.get("tool") == "apply_patch")
     if fact["command"] and not es_sobre:
         # `.get` y no `[...]`: `normalize` siempre pone `runtime`, pero `core/protocol.py`
         # construye el hecho a mano para responder `policy/decide` por MCP y no lo traía. Con
@@ -741,7 +797,7 @@ KIND_RESULTADO = "tool/result"
 
 #: De dónde se saca el código de salida, por orden. Ningún runtime lo llama igual y ninguno lo
 #: promete: por eso el resultado admite «no se pudo determinar» y no lo confunde con «fue bien».
-_CLAVES_CODIGO = ("exit_code", "exitCode", "returncode", "returnCode", "code", "status")
+_CLAVES_CODIGO = ("exit_code", "exitCode", "returncode", "returnCode", "code", "status", "exit")
 _CLAVES_ERROR = ("is_error", "isError", "error", "errorMessage")
 
 
@@ -755,6 +811,17 @@ def resultado_de(payload: dict) -> dict:
     """
     resp = payload.get("tool_response")
     out = {"ok": None, "exit_code": None, "error": "", "interrupted": False, "forma": ""}
+    if resp is None and isinstance(payload.get("result"), dict):
+        # OpenCode 2.x (`execute.after`) entrega `result: {output, metadata, content}` en vez de
+        # `tool_response`; `metadata` o `output` traen `exit` cuando hubo shell.
+        res = payload["result"]
+        if isinstance(res.get("metadata"), dict):
+            resp = res["metadata"]
+        elif isinstance(res.get("output"), dict):
+            resp = res["output"]
+        else:
+            resp = res
+        out["forma"] = "result"
     if resp is None:
         out["forma"] = "sin tool_response"
         return out

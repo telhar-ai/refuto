@@ -546,7 +546,7 @@ def wire_antigravity(workspace: Path, *, harness_root: Path, dry_run: bool = Fal
     }
     rel = str(path.relative_to(workspace))
     if doc.get(ANTIGRAVITY_HOOK) == nuevo:
-        return [WireResult(rel, "already")]
+        return previos + [WireResult(rel, "already")]
     accion = "upgraded" if ANTIGRAVITY_HOOK in doc else "wired"
     doc[ANTIGRAVITY_HOOK] = nuevo
     if dry_run:
@@ -556,7 +556,7 @@ def wire_antigravity(workspace: Path, *, harness_root: Path, dry_run: bool = Fal
         _backup(workspace, path)
     path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     launcher.restore_ownership(workspace)
-    return [WireResult(rel, accion)]
+    return previos + [WireResult(rel, accion)]
 
 
 def audit_antigravity(workspace: Path) -> dict:
