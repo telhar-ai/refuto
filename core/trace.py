@@ -143,11 +143,16 @@ def _index_line(g: TraceGraph, line: str, kind: str, where: str, number: int,
         rid = match.group(0)
         # Numeric families are examples, not a declaration of their numeric prefix.
         # Keep the complete token and its source in the graph instead of losing it.
-        suffix = re.match(r"#{2,}(?![\w#])", line[match.end():])
+        suffix = re.match(r"#{2,}\w*", line[match.end():])
         if suffix:
-            g.template_identifiers.append({"identifier": rid + suffix.group(0),
+            entry = {"identifier": rid + suffix.group(0),
                 "where": where, "line": number, "namespace": namespace,
-                "category": "EXAMPLE", "reason": "explicit numeric identifier family"})
+                "category": "EXAMPLE", "reason": "explicit numeric identifier family"}
+            if suffix.group(0).endswith('#'):
+                g.template_identifiers.append(entry)
+            else:
+                entry.update(category="BROKEN", reason="ambiguous suffix after numeric family")
+                g.malformed_identifiers.append(entry)
             continue
         if not ANY_ID.fullmatch(rid):
             qualifier = QUALIFIER.search(line[:match.start()])
@@ -192,7 +197,9 @@ def _namespace(path: Path, workspace: Path, cache: dict) -> str:
 
 def _iter_files(root: Path):
     import os
-    for dirpath, dirnames, filenames in os.walk(root):
+    def unreadable(error):
+        raise error
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for name in filenames:
             yield Path(dirpath) / name

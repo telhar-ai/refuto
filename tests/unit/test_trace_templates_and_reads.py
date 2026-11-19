@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from core.trace import TraceGraph, _index_line, build
+from core.trace import TraceGraph, _index_line, _iter_files, build
 from gates.base import run_gate
 from gates.g_trace import run
 
@@ -66,5 +66,17 @@ class TemplatesAndReads(unittest.TestCase):
         graph=TraceGraph()
         _index_line(graph,'REQ-999#section','code','code.py',1)
         self.assertEqual(graph.phantom_citations(),['REQ-999'])
+
+    def test_malformed_family_suffix_does_not_invent_a_prefix_or_silently_pass(self):
+        graph=TraceGraph()
+        _index_line(graph,'REQ-2##tail','requirement','requirements.md',1)
+        self.assertFalse(graph.requirements)
+        self.assertEqual(graph.malformed_identifiers[0]['identifier'],'REQ-2##tail')
+
+    def test_unreadable_directory_does_not_silently_shrink_the_universe(self):
+        def walk(root,**kwargs):
+            kwargs['onerror'](PermissionError('synthetic inaccessible directory'))
+        with patch('os.walk',side_effect=walk),self.assertRaises(PermissionError):
+            list(_iter_files(Path('/fixture')))
 
 if __name__=='__main__':unittest.main()
