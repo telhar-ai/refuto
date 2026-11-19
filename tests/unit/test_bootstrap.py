@@ -39,7 +39,26 @@ def _entorno(home: Path) -> dict:
     return env
 
 
-@unittest.skipIf(os.name == "nt" or not shutil.which("git"), "instalador POSIX con git")
+def _hay_git() -> bool:
+    """¿Esta copia es un repositorio git del que el instalador pueda clonar?
+
+    `engine publish` prueba una copia extraída con `git archive`, que NO tiene `.git`. Ahí el
+    instalador no se puede ejercer —su `--source` es este repositorio— y la propiedad no es
+    falsa: es no medible. Lo destapó el propio `engine publish` del 2026-11-19, que se negó a
+    activar el motor con 3 errores aquí (mismo caso que 022f733 en test_check_wiring_alcance).
+    """
+    if not shutil.which("git"):
+        return False
+    r = subprocess.run(["git", "-C", str(RAIZ), "rev-parse", "--git-dir"],  # nosec B603,B607
+                       capture_output=True, **TEXT_IO)
+    return r.returncode == 0
+
+
+SIN_GIT = "no es un repositorio git (p. ej. la copia que `engine publish` extrae con git archive)"
+
+
+@unittest.skipIf(os.name == "nt", "instalador POSIX")
+@unittest.skipUnless(_hay_git(), SIN_GIT)
 class TestInstalador(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
