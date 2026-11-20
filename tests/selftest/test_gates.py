@@ -74,8 +74,11 @@ class TestGatePolicy(GateCase):
             # prueba afirmaba que un espacio sin lanzador está gobernado, y no lo está.
             from pathlib import Path
             from core import wire
-            wire._instalar_lanzador(ws.root, Path(__file__).resolve().parents[2],
-                                    runtime="claude", dry_run=False)
+            raiz = Path(__file__).resolve().parents[2]
+            wire._instalar_lanzador(ws.root, raiz, runtime="claude", dry_run=False)
+            # El manifiesto EXIGE claude: un espacio gobernado lo tiene enganchado. Sin esto la
+            # puerta (desde la revisión del 2026-11-19) da FAIL, y es lo correcto.
+            wire.wire_claude(ws.root, harness_root=raiz)
             self.assert_status(run_gate("G-POLICY", ws.context()), PASS)
 
     def test_negativo_guardian_desactivado(self):

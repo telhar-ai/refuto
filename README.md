@@ -67,7 +67,7 @@ está, qué no puede tocar, y que lo aplica un programa fuera de su control.
 aparece. Aparte, y sin relación con esa escala, el motor de ejecución de `refuto` tiene su propio
 ciclo de **13 fases** con criterio de entrada y de salida (ver [`docs/lifecycle/`](docs/lifecycle/)).
 
-<p align="center"><img src="assets/refuto-estados.svg" alt="PASS, FAIL, BLOCKED, NOT_RUN, INCONCLUSIVE y NOT_APPLICABLE. Un ámbito vacío nunca aprueba." width="900"></p>
+<p align="center"><img src="assets/refuto-estados.svg" alt="Los seis estados del contrato: PASS, FAIL, BLOCKED, NOT_RUN, INCONCLUSIVE y NOT_APPLICABLE. Un ámbito vacío nunca aprueba." width="900"></p>
 
 **3 · Contrato de estados.** `PASS` · `FAIL` · `BLOCKED` · `NOT_RUN` · `INCONCLUSIVE` ·
 `NOT_APPLICABLE`, y la regla de la que se derivan las demás: **un ámbito vacío nunca aprueba**.
@@ -135,10 +135,10 @@ que esta tabla existe para impedir.
 |---|---|---|---|---|
 | `claude` | sí | sí | **sí** | sí |
 | `kiro` (V3) | sí | sí | **sí** | sí |
-| `codex` | sí | sí | **sí** · exige aprobar el gancho una vez en `/hooks` | sí |
-| `opencode` | sí | sí | **sí** · plugin `execute.before` | sí |
+| `codex` | sí | **no** · `chat` aún no lo admite como gobernado | **sí** · exige aprobar el gancho una vez en `/hooks` | sí |
+| `opencode` | sí | **no** · `chat` aún no lo admite como gobernado | **sí** · plugin `execute.before` | sí |
 | `antigravity` | no (no hay adapter) | no | **sí** | sí |
-| `gemini` | sí | sí | **no** · retirado del uso | sí |
+| `gemini` | sí | no | **no** · retirado del uso | sí |
 
 Lecturas obligadas de esta tabla:
 
@@ -150,11 +150,14 @@ Lecturas obligadas de esta tabla:
   política se compila a un artefacto que `policy wire` no engancha, y por eso **`chat` se niega a
   abrir un agente sin guardián** salvo que el manifiesto lo declare (`agents.<runtime>.unguarded:
   true`), y entonces abre con un aviso, no en silencio.
+- **`chat` todavía va por detrás de `wire`.** Sólo abre como gobernados `claude`, `kiro` y
+  `antigravity` (`core/session.py::GUARDABLE`). Codex y OpenCode ya se pueden enganchar, pero
+  `chat` los sigue rechazando aunque estén enganchados: es una divergencia conocida, abierta.
 - **`antigravity` tiene gancho y dialecto, y no tiene adapter ni sonda**: no aparece en la matriz de
   compatibilidad ni en `chat --agent`.
 - **El guardián falla cerrado.** Una carga que no es JSON, que no es un objeto, o una herramienta de
-  shell sin orden legible, no se aprueba. Un hueco abierto y medido: una carga **vacía** o sin
-  `tool_name` sale `allow` (hallazgo H-D01, [`docs/FASE-D.md`](docs/FASE-D.md) §3).
+  shell sin orden legible, no se aprueba. Un hueco abierto y medido: una carga **vacía** (stdin sin
+  bytes) sale `allow` (hallazgo H-D01, [`docs/FASE-D.md`](docs/FASE-D.md) §3).
 - La capa que ningún agente puede tocar sigue siendo la tercera: **rama protegida y CI**.
 
 ## Qué está probado y a qué nivel (E0–E4)
@@ -274,8 +277,8 @@ de esquema `harness.*/v1` y el prefijo `harness-guard` con el que el guardián f
 
 | Pieza | Qué hace | Estado medido, 2026-11-19 |
 |---|---|---|
-| **refuto** | política, guardián, puertas, diario | motor activo; suite 1742 descubiertas, `PASS=1728 · FAIL=0 · XFAIL=2 · SKIP=12` (**E3**) |
-| **Mnḗmē** | memoria persistente, consultada por un puente MCP de sólo lectura | puente de lectura con un cambio sin integrar |
+| **refuto** | política, guardián, puertas, diario | motor activo; suite completa en verde (**E3**, ver «Qué está probado») |
+| **Mnḗmē** | memoria persistente, consultada por un puente MCP de sólo lectura | fuera de este repositorio |
 | **Vestigium** | custodia y firma de evidencia | `BLOCKED`: sin ADR de custodia ni prueba de concepto. Una firma válida prueba integridad contra una clave, **no** que el productor estuviera autorizado |
 
 La fase en curso, **FASE-D** (aseguramiento, integración y deuda de confianza), está en

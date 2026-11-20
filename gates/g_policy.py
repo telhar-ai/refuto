@@ -32,7 +32,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 
 from adapters.registry import ADAPTERS
 from core.model import (
@@ -70,6 +69,7 @@ def run(ctx) -> Result:
 
     manifest = ctx.manifest or {}
     runtimes = [n for n, cfg in (manifest.get("agents") or {}).items() if cfg.get("required")]
+    exigidos = tuple(runtimes)          # sólo lo que el manifiesto exige, no el relleno de abajo
     if not runtimes:
         observations.append("el manifiesto no declara agentes requeridos: se comprueba la "
                             "política contra todos los adapters conocidos")
@@ -104,7 +104,7 @@ def run(ctx) -> Result:
 
     # ¿Está enganchado en los agentes que este espacio USA? Mismo criterio que
     # `refuto policy audit`: el agente se usa si su configuración existe aquí.
-    agentes = _agentes_en_uso(ctx.workspace)
+    agentes = _agentes_en_uso(ctx.workspace, exigidos=exigidos)
     for nombre, auditor in agentes:
         a = auditor(ctx.workspace)
         if a.get("wired"):
@@ -159,6 +159,13 @@ def _guard_answers(ctx) -> dict:
         return {"ok": False, "command": str(lanzador),
                 "detail": f"no hay lanzador en {lanzador.relative_to(ctx.workspace)}: ningún "
                           f"gancho puede invocar al guardián. `refuto policy wire`."}
+    # El lanzador tiene que ser EL de refuto, no uno que responda bien a la sonda. Sin esto, un
+    # guion de tres líneas que bloquea toda carga con «.harness» y deja pasar el resto aprobaba
+    # (medido el 2026-11-19). Se compara contra lo que `core.launcher` generaría con los datos
+    # de `installed.json`; cualquier edición a mano es FAIL.
+    integro = _lanzador_integro(ctx.workspace, lanzador)
+    if integro:
+        return {"ok": False, "command": str(lanzador), "detail": integro}
     if os.name == "nt":
         argv, env = [str(lanzador.with_name(launcher.NAME_CMD)), "kiro"], dict(os.environ)
     else:
@@ -172,10 +179,14 @@ def _guard_answers(ctx) -> dict:
                               cwd=str(ctx.workspace), env=env)
 
     try:
-        prohibida = sonda(".harness/policy.json")
+        # Una ruta protegida que NO existe. Con `.harness/policy.json` cada corrida dejaba un
+        # `deny` con la huella de la política, y la primera edición legítima posterior se
+        # leía como contradicción (`core.contradiccion`): la puerta fabricaba un hallazgo.
+        prohibida = sonda(".harness/g-policy-sonda/no-existe.json")
         # Un lanzador que no encuentra el motor sale con 2 y «bloquea» TODO: eso es fallar
         # cerrado, no funcionar. Por eso se exige también que una escritura legítima PASE.
-        # Ninguna de las dos escribe: el guardián decide, no ejecuta la herramienta.
+        # Ninguna ejecuta la herramienta; el guardián sí registra las dos decisiones en el
+        # diario, como hace con toda decisión.
         legitima = sonda("g-policy-sonda/permitida.txt")
     except (OSError, subprocess.SubprocessError) as exc:
         return {"ok": False, "command": " ".join(argv),
@@ -185,7 +196,7 @@ def _guard_answers(ctx) -> dict:
         detalle = ("el lanzador real bloqueó la escritura sobre la propia política y permitió "
                    "una legítima, como debe")
     elif not bloquea:
-        detalle = ("EL GUARDIÁN DEJÓ PASAR una escritura sobre .harness/policy.json a través del "
+        detalle = ("EL GUARDIÁN DEJÓ PASAR una escritura bajo .harness/ a través del "
                    "lanzador real. Un control que no bloquea no es un control: es documentación.")
     else:
         motivo = (legitima.stderr or "").strip().splitlines()[:1]
@@ -196,8 +207,14 @@ def _guard_answers(ctx) -> dict:
             "exit_code": prohibida.returncode, "detail": detalle}
 
 
-def _agentes_en_uso(ws) -> list:
-    """`[(agente, auditor)]` de los agentes cuya configuración existe en el espacio."""
+def _agentes_en_uso(ws, exigidos=()) -> list:
+    """`[(agente, auditor)]` de los agentes que el espacio usa.
+
+    Se usa un agente si su configuración existe en el espacio **o** si el manifiesto lo exige
+    (`agents.<n>.required`). Mirar sólo las carpetas dejaba aprobar un espacio que exige
+    `codex` y no tiene ni `.codex/`: el agente exigido no se auditaba (revisión del
+    2026-11-19 sobre este parche).
+    """
     from core import wire
     tabla = (
         ("claude", wire.audit_claude, (".claude",)),
@@ -206,12 +223,31 @@ def _agentes_en_uso(ws) -> list:
         ("opencode", wire.audit_opencode, (".opencode", "opencode.json", "opencode.jsonc")),
         ("antigravity", wire.audit_antigravity, (".agents",)),
     )
-    return [(n, a) for n, a, huellas in tabla if any((ws / h).exists() for h in huellas)]
+    return [(n, a) for n, a, huellas in tabla
+            if n in exigidos or any((ws / h).exists() for h in huellas)]
 
 
-def _repo_root():
-    from pathlib import Path
-    return Path(__file__).resolve().parents[1]
+def _lanzador_integro(ws, lanzador) -> str:
+    """Cadena vacía si el lanzador es el que `core.launcher` instala; si no, el motivo."""
+    from core import launcher
+    estado = launcher.check(ws)
+    if not estado.get("ok"):
+        return f"lanzador no válido: {estado.get('reason', '')}"
+    if os.name == "nt":
+        return ""        # el .cmd se compara aparte; en Windows no se ha medido (NOT_RUN)
+    try:
+        meta = json.loads((lanzador.parent / "installed.json").read_text(encoding="utf-8"))
+        esperado = (launcher.TEMPLATE
+                    .replace("__HARNESS_HOME__", str(meta.get("harness_home", "")))
+                    .replace("__PYTHON__", str(meta.get("python", "")))
+                    .replace("__RUNTIME__", str(meta.get("default_runtime", ""))))
+        real = lanzador.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        return f"no se pudo leer el lanzador o su installed.json: {exc}"
+    if real != esperado:
+        return ("el lanzador no es el que instala refuto: su contenido difiere de la plantilla "
+                "con los datos de installed.json. Vuelva a ejecutar `refuto policy wire`.")
+    return ""
 
 
 def _legacy_policy_files(ctx) -> list:

@@ -35,6 +35,11 @@ class _Espacio(unittest.TestCase):
     def run_gate(self):
         return g_policy.run(Context(workspace=self.ws))
 
+    def manifiesto(self, agentes):
+        (self.ws / ".harness" / "harness.manifest.json").write_text(json.dumps(
+            {"schema": "harness.manifest/v1",
+             "agents": {a: {"required": True} for a in agentes}}), encoding="utf-8")
+
 
 class TestPoliticaEfectiva(_Espacio):
     def test_herencia_irresoluble_es_fail(self):
@@ -68,11 +73,42 @@ class TestLanzadorReal(_Espacio):
         guard.write_text(texto.replace('HARNESS_HOME="', 'HARNESS_HOME="/no/existe/', 1),
                          encoding="utf-8")
         r = self.run_gate()
+        # Lo detecta ya la comprobación de integridad (el lanzador no es el instalado), antes de
+        # llegar a la sonda. Lo que importa es que no apruebe y que culpe al lanzador.
         self.assertEqual(r.status, "FAIL")
-        self.assertTrue(any("lo bloquea TODO" in f.message for f in r.findings), r.findings)
+        self.assertTrue(any(f.where == ".harness/bin/guard" for f in r.findings), r.findings)
+
+
+class TestLanzadorFalsificado(_Espacio):
+    def test_un_guion_que_imita_al_guardian_no_aprueba(self):
+        """Antes de la revisión: PASS. Responde bien a la sonda y no es el lanzador de refuto."""
+        self.lanzador()
+        guard = self.ws / ".harness" / "bin" / "guard"
+        guard.write_text('#!/bin/sh\ngrep -q "\\.harness" && exit 2\nexit 0\n',
+                         encoding="utf-8")
+        r = self.run_gate()
+        self.assertEqual(r.status, "FAIL")
+        self.assertTrue(any("no es el que instala refuto" in f.message for f in r.findings),
+                        [f.message for f in r.findings])
+
+    def test_la_sonda_no_huella_la_politica(self):
+        """La sonda deniega una ruta inexistente: el diario no gana una huella de policy.json."""
+        self.lanzador()
+        self.run_gate()
+        diario = self.ws / ".harness" / "evidence" / "ledger.jsonl"
+        texto = diario.read_text(encoding="utf-8") if diario.is_file() else ""
+        self.assertNotIn('"target": ".harness/policy.json"', texto)
 
 
 class TestAgentesEnUso(_Espacio):
+    def test_agente_exigido_sin_carpeta_ni_guardian_es_fail(self):
+        """Antes de la revisión: PASS con «0 agentes en uso». El manifiesto exige codex."""
+        self.lanzador()
+        self.manifiesto(["codex"])
+        r = self.run_gate()
+        self.assertEqual(r.status, "FAIL")
+        self.assertTrue(any(f.where == "codex" for f in r.findings), r.findings)
+
     def test_agente_usado_sin_guardian_es_fail(self):
         """Antes: PASS (no se auditaba ningún agente)."""
         self.lanzador()
@@ -95,7 +131,9 @@ class TestAgentesEnUso(_Espacio):
         r = self.run_gate()
         self.assertEqual(r.status, "PASS", [f.message for f in r.findings])
         self.assertFalse(any(".kiro/hooks" in o for o in r.observations), r.observations)
-        self.assertGreaterEqual(r.scope.examined, 2)
+        # sin manifiesto: todos los adapters + el lanzador + kiro. Uno menos = kiro sin auditar
+        from adapters.registry import ADAPTERS
+        self.assertEqual(r.scope.examined, len(ADAPTERS) + 1 + 1)
 
 
 if __name__ == "__main__":

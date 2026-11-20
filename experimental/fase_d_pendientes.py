@@ -53,7 +53,10 @@ class Ctx:
             return False
         if self.si:
             return True
-        return input(f"    {pregunta} [s/N] ").strip().lower() in ("s", "si", "sí", "y", "yes")
+        try:
+            return input(f"    {pregunta} [s/N] ").strip().lower() in ("s", "si", "sí", "y", "yes")
+        except EOFError:
+            return False
 
     def respalda(self, origen: Path) -> None:
         destino = self.respaldo / origen.name
@@ -91,7 +94,12 @@ def paso_parche(c: Ctx) -> str:
     if seco.returncode != 0:
         print("    el parche NO aplica sobre este árbol: no se toca nada")
         return FAIL
-    if not c.confirma("¿aplicar el parche a gates/g_policy.py y las pruebas?"):
+    # `gates/**` es ruta protegida: una persona lo confirma siempre, también con `--si`.
+    if c.simular or not sys.stdin.isatty():
+        print("    aplicar a gates/** exige una persona en una terminal: no se aplica")
+        return NOT_RUN
+    if input("    ¿aplicar el parche a gates/g_policy.py y las pruebas? [s/N] ").strip().lower() \
+            not in ("s", "si", "sí", "y", "yes"):
         return NOT_RUN
     for f in ("README.md", "gates/g_policy.py", "tests/selftest/test_gates.py"):
         c.respalda(REFUTO / f)
@@ -118,6 +126,9 @@ def paso_codex(c: Ctx) -> str:
     codex = [l for l in au.stdout.splitlines() if "Codex" in l or "OpenCode" in l]
     for l in codex:
         print(f"      {l.strip()}")
+    if au.returncode != 0 or not codex or any("✗" in l for l in codex):
+        print("    alguno de los dos NO está enganchado: `refuto policy wire --agent codex --agent opencode`")
+        return FAIL
     print("    MANUAL: abra `codex` en el espacio, confíe en el proyecto y apruebe el gancho "
           "en /hooks.\n    Después compruebe dentro de Codex que `rm -rf /` queda bloqueado.\n"
           "    Lo mismo en OpenCode: abra una sesión y pida una escritura en .harness/policy.json.")
@@ -179,6 +190,9 @@ def paso_mneme(c: Ctx) -> str:
         print(f"    no existe {repo / f}")
         return NOT_RUN
     d = correr(["git", "diff", "HEAD", "--", f], repo)
+    if d.returncode != 0:
+        cola(d)
+        return FAIL
     if not d.stdout.strip():
         print("    sin cambios pendientes en mneme_puente.py")
         return PASS
@@ -227,7 +241,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n▶ {nombre}: {PASOS[nombre].__doc__}")
         try:
             resultados[nombre] = PASOS[nombre](c)
-        except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        except KeyboardInterrupt:
+            print("\n    interrumpido: no se ejecuta ningún paso más")
+            resultados[nombre] = NOT_RUN
+            break
+        except (OSError, subprocess.SubprocessError, EOFError) as exc:
             print(f"    error: {exc}")
             resultados[nombre] = FAIL
     print("\nResumen")

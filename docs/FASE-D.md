@@ -20,7 +20,7 @@ Cada afirmación lleva su nivel (`E0`–`E4`) y su estado. Lo que no se midió c
 - Se aplicó en una **copia aislada** (`git archive HEAD`), nunca en el árbol: `gates/**` es ruta protegida y `AGENTS.md` exige que lo aplique una persona.
 - En la copia, con el censo corregido a 1742: `check_mediciones.py` OK; suite completa **1742 descubiertas, PASS=1713, FAIL=0, ERROR=0, XPASS=0, XFAIL=2, SKIP=27**, estado PASS (E3, 1237 s). Las 7 pruebas nuevas pasan.
 - Se **regeneró el parche** (solo cambia el hunk del README, más una nota de refresco en la cabecera) y se comprobó con `patch --dry-run` sobre un `git archive` limpio: aplica.
-- **Gate G-POLICY-APLICACIÓN: BLOCKED** hasta que una persona ejecute:
+- **Gate G-POLICY-APLICACIÓN** (situación el 2026-11-19 antes de aplicarlo; aplicado después, ver §11 y §12). Comando de aplicación para una persona:
 
 ```sh
 cd /ruta/a/refuto
@@ -56,7 +56,7 @@ Pruebas contra el guardián real (`.harness/bin/guard`, motor publicado), cargas
 | Timeout del guardián | NOT_RUN | NOT_RUN |
 | Gancho modificado / eliminado | NOT_RUN | NOT_RUN |
 
-**Hallazgo H-D01 (abierto, hipótesis con medición):** stdin **vacío** y una carga `{"hook_event_name":"PreToolUse"}` sin `tool_name` salen con exit 0 y sin decisión, o sea `allow` (Codex y OpenCode, E4). Un runtime que mande una carga vacía por un fallo propio se aprobaría. El código de `core/guard.py` trata los demás casos ilegibles como bloqueo (JSON roto, no-objeto, shell sin orden), pero no este. No se corrigió: cambiar la admisión de cargas sin herramienta puede romper eventos legítimos de otros runtimes y requiere medirlos antes. Siguiente paso: capturar las cargas reales de cada runtime y decidir si `{}` debe ser `ASK`.
+**Hallazgo H-D01 (abierto, E4):** stdin **vacío** sale con exit 0 y sin decisión, o sea `allow` (Codex y OpenCode). Corrección del 2026-11-19 tras revisión independiente: la carga `{"hook_event_name":"PreToolUse"}` sin `tool_name` **no** pasa (deny en Codex, exit 2 en OpenCode y Kiro, `ask` en Claude); la primera lectura de la prueba fue errónea. Un runtime que mande una carga vacía por un fallo propio se aprobaría. El código de `core/guard.py` trata los demás casos ilegibles como bloqueo (JSON roto, no-objeto, shell sin orden), pero no este. No se corrigió: cambiar la admisión de cargas sin herramienta puede romper eventos legítimos de otros runtimes y requiere medirlos antes. Siguiente paso: capturar las cargas reales de cada runtime y decidir si `{}` debe ser `ASK`.
 
 **Gate B3: DEGRADED.** Configuración y decisión del guardián verificadas; ejecución dentro del runtime no.
 
@@ -106,7 +106,7 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 
 ## 9. Siguiente trabajo
 
-1. Una persona aplica el parche G-POLICY y ejecuta `selftest` (necesario para cerrar B2).
+1. ~~Aplicar el parche G-POLICY~~: hecho (§11).
 2. Una persona aprueba el gancho en `/hooks` de Codex; probar ambos agentes **dentro** del runtime.
 3. Capturar cargas reales y decidir H-D01 (`{}` sin herramienta).
 4. `refuto lock init` en TELHAR (el `doctor` lo marca; lo ejecuta una persona).
@@ -127,3 +127,19 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 | ponytail | MANUAL: huella igual a la auditada. Decisión pendiente |
 | mneme | MANUAL: diff respaldado en `~/.refuto-fase-d-respaldo/`; sin commit |
 | antigravity | MANUAL: `doctor` no lista Antigravity entre los runtimes medidos (claude, codex, gemini, kiro, opencode). Pendiente averiguar por qué |
+
+## 12. Revisión independiente antes del MR (2026-11-19)
+
+Un revisor con contexto limpio (`semantic_reviewer`) dio **APPROVE_WITH_CHANGES**. Hallazgos y qué se hizo:
+
+| # | Hallazgo | Acción |
+|---|---|---|
+| 1 | G-POLICY aprobaba un espacio que **exige** un agente sin carpeta ni guardián | Corregido: se auditan también los agentes `required` del manifiesto. Prueba nueva; con la corrección neutralizada en memoria, cae |
+| 2 | Un lanzador falso que imita la sonda aprobaba | Corregido: el lanzador debe ser byte a byte el que genera `core.launcher` con su `installed.json`. Prueba nueva con control negativo. Riesgo residual: `harness_home` lo decide quien instaló el lanzador; en Windows esta comparación queda `NOT_RUN` |
+| 3 | La sonda dejaba en el diario un `deny` con huella de `.harness/policy.json` y fabricaba contradicciones | Corregido: sonda contra una ruta protegida inexistente; prueba nueva |
+| 4 | README decía `chat` gobernado para Codex y OpenCode | Corregido: `core/session.py::GUARDABLE` sólo admite claude, kiro y antigravity. Divergencia `wire`/`chat` declarada como abierta |
+| 5 | H-D01 sobrestimado | Corregido arriba |
+| 7 | `FASE-D.md` se contradecía sobre el parche | Corregido |
+| 8, 10–12 | Guion: `--si` aplicaba a `gates/**` sin preguntar; Ctrl-C seguía; `mneme` daba PASS si `git` fallaba; `codex` no distinguía `✗` | Corregidos |
+| 6 | El diagrama de estados muestra `NOT_RUN` y el tipo implementa `NOT_EXECUTABLE` | Se mantiene: el diagrama dibuja el **contrato** (como `AGENTS.md`) y el README explica la divergencia justo debajo |
+| 15 | Nombres internos en un repositorio público | Decisión de la persona propietaria |
