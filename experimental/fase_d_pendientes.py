@@ -9,12 +9,12 @@ escribe el bloque exacto. Este guion es ese bloque, ejecutable. Cada paso:
 
 Uso (biblioteca estándar, Python >= 3.10):
 
-    python3 docs/remediation/fase_d_pendientes.py --espacio /ruta/al/espacio --simular
-    python3 docs/remediation/fase_d_pendientes.py --espacio /ruta/al/espacio
-    python3 docs/remediation/fase_d_pendientes.py --solo parche --espacio /ruta/al/espacio
+    python3 experimental/fase_d_pendientes.py --espacio /ruta/al/espacio --simular
+    python3 experimental/fase_d_pendientes.py --espacio /ruta/al/espacio
+    python3 experimental/fase_d_pendientes.py --solo parche --espacio /ruta/al/espacio
 
 Pasos (`--solo`): parche · codex · lock · ponytail · mneme · antigravity
-Termina con el código 0 sólo si todo paso ejecutado quedó en PASS; en otro caso 1.
+Termina con el código 0 sólo si todo paso quedó en PASS o NOT_APPLICABLE; en otro caso 1.
 Un paso omitido o manual figura como NOT_RUN o MANUAL, nunca como PASS.
 """
 
@@ -28,13 +28,16 @@ import sys
 import time
 from pathlib import Path
 
-REFUTO = Path(__file__).resolve().parents[2]
+REFUTO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REFUTO))
+from core.proc import TEXT_IO  # noqa: E402
 PARCHE = REFUTO / "docs" / "remediation" / "g-policy-v3-launcher.patch"
 # Huella agregada del árbol de ponytail 5.3.2 (orden de bytes, sin `.in_use/`), medida el 2026-11-19.
 HUELLA_PONYTAIL = "efa7540b7f5dff3d15f19f2666cac325afb7a87914c589823093c52df307730f"
 RUTA_PONYTAIL = Path.home() / ".claude/plugins/cache/ponytail/ponytail/5.3.2"
 
 PASS, FAIL, MANUAL, NOT_RUN = "PASS", "FAIL", "MANUAL", "NOT_RUN"
+NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
 class Ctx:
@@ -64,7 +67,7 @@ class Ctx:
 
 def correr(cmd: list[str], cwd: Path, entrada: str | None = None) -> subprocess.CompletedProcess:
     print(f"    $ {' '.join(cmd)}   (en {cwd})")
-    return subprocess.run(cmd, cwd=cwd, input=entrada, text=True, capture_output=True)
+    return subprocess.run(cmd, cwd=cwd, input=entrada, capture_output=True, **TEXT_IO)
 
 
 def cola(r: subprocess.CompletedProcess, n: int = 12) -> None:
@@ -99,7 +102,10 @@ def paso_parche(c: Ctx) -> str:
         return FAIL
     print("    ejecutando la suite completa (≈20 min)…")
     st = correr([sys.executable, "refuto.py", "selftest"], REFUTO)
-    cola(st, 6)
+    resumen = [l for l in (st.stdout + st.stderr).splitlines()
+               if "PASS=" in l or "estado=" in l or l.startswith(("FAIL:", "ERROR:"))]
+    for l in resumen:
+        print(f"      {l.strip()}")
     return PASS if st.returncode == 0 and "estado=PASS" in st.stdout else FAIL
 
 
@@ -130,6 +136,9 @@ def paso_lock(c: Ctx) -> str:
         return NOT_RUN
     r = correr([sys.executable, str(REFUTO / "refuto.py"), "lock", "init"], c.espacio)
     cola(r)
+    if "no declara `sources`" in (r.stdout + r.stderr):
+        print("    el manifiesto no declara fuentes: no hay nada que anclar (no es un fallo)")
+        return NOT_APPLICABLE
     return PASS if r.returncode == 0 else FAIL
 
 
@@ -224,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     print("\nResumen")
     for n, e in resultados.items():
         print(f"  {e:8} {n}")
-    return 0 if all(e == PASS for e in resultados.values()) else 1
+    return 0 if all(e in (PASS, NOT_APPLICABLE) for e in resultados.values()) else 1
 
 
 if __name__ == "__main__":
