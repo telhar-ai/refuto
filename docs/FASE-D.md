@@ -11,7 +11,7 @@ Cada afirmación lleva su nivel (`E0`–`E4`) y su estado. Lo que no se midió c
 | Tres worktrees de TELHAR apuntan a `refuto` (cycle-02d, 02f, 02g) y dos hermanos (`refuto-diario-u2028`, `refuto-u2028-limpio`) | E4 | HECHO | `git worktree list`. No se tocaron |
 | «1735 pruebas OK» | E4 | **CONTRADICCIÓN parcial** | El cargador descubre 1735; en la corrida con el parche (1742 descubiertas) el runner informa `PASS=1713 · SKIP=27 · XFAIL=2`. «OK» incluye omitidas y fallos esperados |
 | `refuto doctor`: gemini instalado 0.57.0, medido 0.55.1; claude, codex, kiro, opencode coinciden | E4 | DEGRADED (gemini) | `python3 refuto.py doctor` |
-| `doctor` informa además: sin `lock` (`G-LOCK` no puede afirmar nada), `aidlc` no instalado, y la sesión usa `ANTHROPIC_API_KEY` en vez de la suscripción | E4 | HECHO, **no estaba en el reporte** | `doctor` |
+| `doctor` informa además: sin `lock` (`G-LOCK` no puede afirmar nada), `aidlc` no instalado, y la sesión usa una clave de API del proveedor definida en el entorno en vez de la suscripción | E4 | HECHO, **no estaba en el reporte** | `doctor` |
 | Selftest completo de `main` (`d386411`) | E3 | **INCONCLUSIVE** (superado, ver §11) | `PASS=1721 · FAIL=0 · XFAIL=2 · SKIP=12`, 1735 descubiertas e iniciadas. El runner lo marcó INCONCLUSIVE porque el árbol cambió durante la corrida (esta sesión editó `docs/`). No certifica una revisión fija; se repite sobre el commit de esta rama |
 
 ## 2. B2 · G-POLICY
