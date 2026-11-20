@@ -53,7 +53,7 @@ Estados permitidos para una comprobación: `PASS` `FAIL` `BLOCKED` `NOT_RUN` `IN
 | 13 puertas registradas | `E2` | `gates/base.py::GATES` |
 | 22 roles en 9 grupos | `E2` | `roles/registry.json` |
 | 13 fases del ciclo | `E2` | `core.lifecycle.PHASES` |
-| 5 adapters registrados | `E2` | `adapters/registry.py` |
+| 5 adapters registrados (**hoy 6**, con `aidlc` desde el 2026-10-03) | `E2` | `adapters/registry.py` |
 | Sin dependencias de terceros | `E2` | `python3 scripts/check_stdlib_only.py`, en local, 2026-09-22 |
 | `Result` no admite `PASS` con hallazgos | `E3` | `tests/contract/test_result_contract.py` |
 | Un adapter sin política no puede declarar `unenforceable: []` | `E3` | `tests/contract/test_result_contract.py` |
