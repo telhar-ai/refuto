@@ -221,6 +221,29 @@ def cmd_doctor(opts) -> int:
                 f"auditoría se corta en silencio (secuela de una sesión con sudo)",
             do=own["fix"], who=PERSONA))
 
+    # ── contrato de admisión del guardián frente al runtime instalado (R-05) ──────
+    from core.guard import _SHAPES, deriva_de_contrato, version_medida
+    contratos = []
+    for r in reports:
+        if r.agent not in _SHAPES or not r.version:
+            continue
+        d = deriva_de_contrato(r.agent, r.version)
+        contratos.append({"runtime": r.agent, "instalada": r.version,
+                          "medida": version_medida(r.agent), "deriva": bool(d)})
+        if d:
+            siguientes.append(Siguiente(
+                why=f"{r.agent} {d['instalada']}: el contrato de carga del guardián se midió "
+                    f"contra {d['medida']}. Si el runtime cambió sus campos, la carga queda en "
+                    f"ASK (escritura-sin-ruta / orden-sin-comando), no aprobada en silencio",
+                do=d["como_remedir"], who=PERSONA))
+    if contratos:
+        print(R.bold("  Contrato del guardián"))
+        for c in contratos:
+            mark = R.paint("!", "33") if c["deriva"] else R.paint("✓", "32")
+            print(f"    {mark} {c['runtime']:<12} instalado {c['instalada']:<10} "
+                  f"medido {c['medida']}")
+        print()
+
     print(R.bold("  Resumen accionable"))
     if not functional:
         print(R.paint("    ✗ ningún agente alcanza FUNCTIONAL: este espacio no puede operar", "31"))
@@ -241,6 +264,7 @@ def cmd_doctor(opts) -> int:
                      next=siguientes,
                      payload={"schema": "harness.doctor/v1",
                               "agents": [r.to_dict() for r in reports],
+                              "contratos": contratos,
                               "environment": [{"name": n, "ok": ok, "detail": d}
                                               for n, ok, d in checks],
                               "provider": {"provider": ruta.provider,
