@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" role="img" aria-labelledby="t d">
+<title id="t">Cómo decide refuto</title>
+<desc id="d">Un agente intenta una operación; el gancho PreToolUse la entrega al guardián único, que la juzga con la política canónica y responde permitir, pedir aprobación o denegar; cada decisión queda en un diario de solo añadir.</desc>
+<rect width="960" height="330" rx="14" fill="#131A2B"/>
+<g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" fill="#F9F9F8">
+<g stroke="#68968E" stroke-width="2" fill="none"><path d="M200 120H250M470 120H520M740 120H790" marker-end="url(#a)"/><path d="M630 216V246" /></g>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#68968E"/></marker></defs>
+<rect x="30" y="80" width="170" height="80" rx="10" fill="none" stroke="#F9F9F8" stroke-opacity=".5"/>
+<text x="115" y="112" font-size="17" font-weight="600" text-anchor="middle">Agente</text>
+<text x="115" y="136" font-size="12" text-anchor="middle" fill-opacity=".7">Claude · Codex · Kiro</text>
+<text x="115" y="152" font-size="12" text-anchor="middle" fill-opacity=".7">OpenCode · Antigravity</text>
+<rect x="250" y="80" width="220" height="80" rx="10" fill="none" stroke="#F9F9F8" stroke-opacity=".5"/>
+<text x="360" y="112" font-size="17" font-weight="600" text-anchor="middle">Gancho previo</text>
+<text x="360" y="136" font-size="12" text-anchor="middle" fill-opacity=".7">cada runtime, a su manera</text>
+<text x="360" y="152" font-size="12" text-anchor="middle" fill-opacity=".7">falla cerrado si el guardián cae</text>
+<rect x="520" y="70" width="220" height="100" rx="10" fill="#A8DCCB"/>
+<text x="630" y="104" font-size="18" font-weight="700" text-anchor="middle" fill="#131A2B">Guardián único</text>
+<text x="630" y="128" font-size="12" text-anchor="middle" fill="#131A2B">una política canónica</text>
+<text x="630" y="146" font-size="12" text-anchor="middle" fill="#131A2B">fuera del control del agente</text>
+<rect x="790" y="80" width="140" height="80" rx="10" fill="none" stroke="#F9F9F8" stroke-opacity=".5"/>
+<text x="860" y="112" font-size="17" font-weight="600" text-anchor="middle">Operación</text>
+<text x="860" y="136" font-size="12" text-anchor="middle" fill-opacity=".7">sólo si se permite</text>
+<g font-size="12" font-weight="600" text-anchor="middle"><rect x="520" y="190" width="64" height="26" rx="13" fill="#A8DCCB"/><text x="552" y="207" fill="#131A2B">permitir</text><rect x="592" y="190" width="72" height="26" rx="13" fill="none" stroke="#C7995B"/><text x="628" y="207" fill="#C7995B">preguntar</text><rect x="672" y="190" width="68" height="26" rx="13" fill="#C7995B"/><text x="706" y="207" fill="#131A2B">denegar</text></g>
+<rect x="320" y="246" width="620" height="56" rx="10" fill="none" stroke="#68968E"/>
+<text x="630" y="270" font-size="15" font-weight="600" text-anchor="middle">Diario de evidencia · sólo añadir · encadenado</text>
+<text x="630" y="289" font-size="12" text-anchor="middle" fill-opacity=".7">qué se intentó, bajo qué política y qué se decidió</text>
+<text x="30" y="40" font-size="13" fill="#A8DCCB" font-weight="600">refuto · un agente no puede ser juez de sí mismo</text>
+<text x="30" y="290" font-size="12" fill-opacity=".6">El agente corre con el uid del operador:</text>
+<text x="30" y="307" font-size="12" fill-opacity=".6">por eso la última capa es rama protegida y CI.</text>
+</g></svg>

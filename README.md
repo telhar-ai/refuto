@@ -1,10 +1,29 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-h-inverse.svg">
+    <img src="assets/brand/lockup-h.svg" alt="TELHAR" width="380">
+  </picture>
+</p>
+
 # refuto
+
+**Gobierno de agentes de código: lo que el agente dice que hizo, se demuestra o no cuenta.**
 
 Una capa de gobierno para agentes de código, independiente del proveedor. No decide qué hace el
 agente: decide **si lo que dice que hizo se puede demostrar**, y deja el rastro con el que
 comprobarlo después.
 
 Sólo biblioteca estándar. Python 3.10 o superior. Sin `pip install`.
+
+<p align="center"><img src="assets/refuto-flujo.svg" alt="El agente intenta una operación; el gancho la entrega al guardián único, que la juzga con una política canónica y responde permitir, preguntar o denegar; cada decisión queda en un diario de sólo añadir." width="900"></p>
+
+### Para quién, sin fricción
+
+| Si es… | Haga esto | Qué recibe |
+|---|---|---|
+| **Una persona** | `refuto install` en su repositorio | Agente por agente: guardián aplicado, **paso que sólo usted puede dar** (con el comando exacto) o sin guardián. Nunca un «todo bien» genérico |
+| **Un agente de IA** | Lea [`llms.txt`](llms.txt) o conecte `refuto mcp-serve` | Siete herramientas de lectura. No puede recablearse ni actualizarse a sí mismo: sería juez de sí mismo |
+| **CI o una máquina** | `refuto <orden> --json` | Sobre `harness.envelope/v1`: estado de los seis, código de salida **derivado** del estado, y `next` con qué hacer y **de quién es el turno** (`persona` · `maquina` · `agente`) |
 
 ---
 
@@ -47,6 +66,8 @@ está, qué no puede tocar, y que lo aplica un programa fuera de su control.
 `E0…E4`. Un espacio que no declara método no recibe uno inventado: la sección simplemente no
 aparece. Aparte, y sin relación con esa escala, el motor de ejecución de `refuto` tiene su propio
 ciclo de **13 fases** con criterio de entrada y de salida (ver [`docs/lifecycle/`](docs/lifecycle/)).
+
+<p align="center"><img src="assets/refuto-estados.svg" alt="Los seis estados del contrato: PASS, FAIL, BLOCKED, NOT_RUN, INCONCLUSIVE y NOT_APPLICABLE. Un ámbito vacío nunca aprueba." width="900"></p>
 
 **3 · Contrato de estados.** `PASS` · `FAIL` · `BLOCKED` · `NOT_RUN` · `INCONCLUSIVE` ·
 `NOT_APPLICABLE`, y la regla de la que se derivan las demás: **un ámbito vacío nunca aprueba**.
@@ -106,32 +127,37 @@ runtime donde la política sí se aplica.
 
 ## Qué runtime puede qué — y no es el mismo conjunto
 
-Medido el 2026-09-22 sobre este árbol (E1/E2: lectura de código y `--help` del propio CLI; **no**
-ejecución contra los agentes). Los cuatro verbos son independientes y confundirlos es el error que
-esta tabla existe para impedir.
+Medido el 2026-11-19 sobre este árbol (E1/E2: lectura de código y `--help` del propio CLI; **no**
+ejecución dentro de cada agente). Los cuatro verbos son independientes y confundirlos es el error
+que esta tabla existe para impedir.
 
 | Runtime | Sondeable (`probe`) | Sesión gobernada (`chat --agent`) | Guardián enganchable (`policy wire --agent`) | Dialecto de gancho (`core.guard --runtime`) |
 |---|---|---|---|---|
 | `claude` | sí | sí | **sí** | sí |
-| `kiro` | sí | sí | **sí** | sí |
-| `gemini` | sí | sí | **no** | sí |
-| `opencode` | sí | sí | **no** | sí |
-| `codex` | sí | no | **no** | no |
+| `kiro` (V3) | sí | sí | **sí** | sí |
+| `codex` | sí | **no** · `chat` aún no lo admite como gobernado | **sí** · exige aprobar el gancho una vez en `/hooks` | sí |
+| `opencode` | sí | **no** · `chat` aún no lo admite como gobernado | **sí** · plugin `execute.before` | sí |
 | `antigravity` | no (no hay adapter) | no | **sí** | sí |
+| `gemini` | sí | no | **no** · retirado del uso | sí |
 
 Lecturas obligadas de esta tabla:
 
-- **`gemini` y `opencode` no tienen guardián enganchable.** La política se compila a un
-  artefacto (`.gemini/hooks/harness-guard.json`, `opencode.harness.json`) y `policy wire` no lo
-  engancha; que el agente lea esa ruta no está verificado. Por eso **`chat` se niega a abrirlos**:
-  una sesión con informe y contexto pero sin control preventivo no es una sesión gobernada, y
-  llamarla así sería el aprobado vacuo de siempre. Si acepta ese riesgo a sabiendas, decláralo en
-  el manifiesto (`agents.<runtime>.unguarded: true`) y la sesión abre con un aviso, no en silencio.
-- **`codex` tiene adapter y compila política** (sandbox y aprobación, `adapters/codex.py`), pero
-  no abre sesión con `chat` ni tiene gancho. Sus reglas de `command_deny` se listan para el
-  operador; **no las aplica el agente**.
-- **`antigravity` tiene gancho y dialecto, y no tiene adapter ni sonda**: no aparece en la matriz
-  de compatibilidad ni en `chat --agent`.
+- **«Enganchable» no es «protegido».** Que `policy wire` escriba el gancho y `policy audit` lo vea
+  es **configurado**. Que el runtime lo invoque y obedezca su decisión es otra medición, y para
+  `codex`, `opencode` y `antigravity` sigue en `NOT_RUN` (ver abajo).
+- **`gemini` no tiene guardián enganchable** y ya no se usa. Mientras siga instalado, `refuto
+  doctor` avisa de la deriva de su contrato (instalado 0.57.0, medido 0.55.1): es informativo. La
+  política se compila a un artefacto que `policy wire` no engancha, y por eso **`chat` se niega a
+  abrir un agente sin guardián** salvo que el manifiesto lo declare (`agents.<runtime>.unguarded:
+  true`), y entonces abre con un aviso, no en silencio.
+- **`chat` todavía va por detrás de `wire`.** Sólo abre como gobernados `claude`, `kiro` y
+  `antigravity` (`core/session.py::GUARDABLE`). Codex y OpenCode ya se pueden enganchar, pero
+  `chat` los sigue rechazando aunque estén enganchados: es una divergencia conocida, abierta.
+- **`antigravity` tiene gancho y dialecto, y no tiene adapter ni sonda**: no aparece en la matriz de
+  compatibilidad ni en `chat --agent`.
+- **El guardián falla cerrado.** Una carga que no es JSON, que no es un objeto, o una herramienta de
+  shell sin orden legible, no se aprueba. Un hueco abierto y medido: una carga **vacía** (stdin sin
+  bytes) sale `allow` (hallazgo H-D01, [`docs/FASE-D.md`](docs/FASE-D.md) §3).
 - La capa que ningún agente puede tocar sigue siendo la tercera: **rama protegida y CI**.
 
 ## Qué está probado y a qué nivel (E0–E4)
@@ -143,7 +169,7 @@ probado por la suite automática · `E4` observado en ejecución, fechado.
 |---|---|---|
 | Línea base histórica del runner anterior | **E3 · FAIL** | `python3 refuto.py selftest` → **1501/1502**, **1 fallan**, según el contador anterior que incluía omisiones y fallos esperados. Desglose: 1485 éxitos ordinarios, 1 fallo, 12 omisiones, 4 fallos esperados. Corrida 2026-10-31, máquina M1, macOS arm64, Python 3.15.0, base `ec40977` con huellas de fuentes iguales al inicio y al cierre. El fallo comparaba el denominador histórico con el censo actual; se corrigió separando esos ámbitos. Esta fila conserva el resultado histórico, no declara el resultado de un árbol posterior. |
 | **Una firma de testigo forjada se ignoraba en silencio**, y las pruebas que decían cubrirla pasaban por el motivo equivocado | **E4** | `core/protocol.py` leía `evidence_requirements` sólo DENTRO de `claim`; `test_V13_fake_ed25519_witness_signature` y `test_E2E_F_malicious_agent_combined_attack` lo mandaban en la **raíz de `params`**, donde no se lee. Medido con `gates.base.run_all` fijado en `PASS` para apartar el ruido de puertas: la forma de la raíz daba **`PASS` y `can_advance=True`** — idéntico a no mandar testigo alguno— frente a `FAIL`/`False` de la forma normativa (`docs/11-protocol.md` §2.1, `adapters/aidlc_bridge.ts::Claim`). El `BLOCKED` que se observaba venía de las puertas, no del control. Arreglado rechazando la forma mal puesta con `INVALID_PARAMS` en vez de tolerar las dos, y la guarda se comprobó **portante**: neutralizándola en memoria, sin tocar el fichero, V13 cae. Mismo diagnóstico destapó que `test_p6_mutated_evidence_invalidates_decision` era **vacua** —usaba `witness_signature`/`witness_public_key` sin el sufijo `_hex` que el protocolo lee, y sólo afirmaba sobre `can_advance`, ya `False` por las puertas—: pasaba igual con firma válida y sin firma. Las tres llevan ahora **control negativo**. 2026-09-30, macOS arm64 |
-| Reparto de la suite | **E2** | unit 738 · contract 96 · selftest 97 · adversarial 804 = **1735**, según el cargador de `unittest`. Censo estructural mediante `python3 scripts/check_mediciones.py`, 2026-11-19; independiente de máquina y distinto del denominador de una corrida histórica. |
+| Reparto de la suite | **E2** | unit 748 · contract 96 · selftest 97 · adversarial 804 = **1745**, según el cargador de `unittest`. Censo estructural mediante `python3 scripts/check_mediciones.py`, 2026-11-19; independiente de máquina y distinto del denominador de una corrida histórica. |
 | **Hay 2 defectos abiertos, y están escritos** | **E4** | `tests/adversarial/test_brechas_de_assurance.py` — seis brechas medidas el 2026-09-25, cada una con su reproducción. Quedan **2** con `@unittest.expectedFailure` (las dos de G6, principal de cada transición): se cerraron **R-02** (C-02), **R-03** (admisión), **R-05** (contrato de admisión versionado y `orden-sin-comando`, 2026-11-19), **R-06** (G5 en su mitad detectable: lo denegado que ocurre igual queda como `efecto/contradiccion`, 2026-11-19; ver `docs/assurance/REMEDIATION-LOG.md` §R-05 y §R-06), las **dos de R-01** (resolución de efectos) y **R-04** (identidad de objeto, **con una retractación de alcance del 2026-09-30**: la identidad atestigua en todas las plataformas, pero **distinguir** una sustitución que reúsa el inodo es `NOT_APPLICABLE` en ext4 — se midió sólo en APFS y se afirmó para todas; ver `docs/assurance/REMEDIATION-LOG.md` §R-04 · RETRACTACIÓN), y sus reproducciones siguen ahí como regresión permanente, sin el decorador y con las mismas cargas. No rompen la corrida y **el día que alguien las cierre, `unittest` lo reporta como `unexpectedSuccess` y `tests/runner.py` invalida la corrida**: el arreglo no puede pasar inadvertido. Verde aquí no significa «sin defectos conocidos» |
 | **Estas cifras siguen dando eso** | **E3** | `python3 scripts/check_mediciones.py` compara la tabla con el árbol y CI lo ejecuta. Se añadió el 2026-09-25 porque las anteriores llevaban cinco commits desfasadas **con fecha del día**: declaraban 685 pruebas y 13 controles cuando eran 748 y 14 |
 | La suite pasa en **Linux** y en **Python 3.10**, el mínimo declarado | **E4** | GitHub Actions, corrida [36186362072](https://github.com/osvalois/refuto/actions/runs/36186362072) sobre `cc7278a` (PR [#6](https://github.com/osvalois/refuto/pull/6)), `ubuntu-latest`, matriz 3.10 y 3.13. **5 trabajos en verde**, incluido el preflight completo. 2026-09-25 |
@@ -166,9 +192,9 @@ Y lo que **no** está probado, con su estado:
 | **`I6`: el agente no puede escribir al juez** | `NOT_PROVEN` | no es demostrable en esta frontera: el efecto de una orden no es computable y el agente corre con el uid del operador. Se afirma `I6'` en su lugar — ver [`SECURITY.md`](SECURITY.md) |
 | **Truncar la cola del diario** | `NOT_PROVEN` | la cadena de huellas no lo ve sin un ancla publicada fuera del árbol |
 | **Cobertura declarada en las 13 puertas** | `NOT_RUN` | `core/lock.py` ya la declara; `gates/**` está protegido y el cambio va propuesto en [`docs/remediation/gates-cobertura.patch`](docs/remediation/gates-cobertura.patch). Hasta que se aplique, una puerta sin cobertura no produce corrida integrable |
-| `codex` en ejecución real | `NOT_RUN` | hay adapter y sonda; no hay ejecución observada conduciendo trabajo |
-| `antigravity` en ejecución real | `NOT_RUN` | el dialecto se derivó de la documentación embebida en el binario 2.15.1 (leída el 2026-09-21); no se observó una decisión suya en vivo |
-| `gemini` / `opencode` con guardián | `NOT_RUN` | no hay enganche que verificar |
+| `codex` dentro de su runtime | `NOT_RUN` | el guardián **decide bien** con cargas sintéticas de su forma medida (`rm -rf /`, escribir `.harness/policy.json`, leer credenciales, `git push --force`: denegados; JSON roto: bloqueado; **E4**, 2026-11-19). Falta que una persona apruebe el gancho en `/hooks` y observar el bloqueo dentro de Codex |
+| `antigravity` en ejecución real | `NOT_RUN` | el dialecto se derivó de la documentación embebida del binario (leída el 2026-09-21; contrato 2.32 medido el 2026-11-19); no se observó una decisión suya en vivo |
+| `opencode` dentro de su runtime | `NOT_RUN` | el plugin generado falla cerrado ante error, timeout o salida ≠ 0 (leído en el código), y 12 invocaciones concurrentes destructivas dieron las 12 bloqueo (**E4**, 2026-11-19); no se ha cargado dentro de OpenCode. `gemini`: retirado, sin enganche |
 | Ciclo completo de las 13 fases | `NOT_RUN` | se ejecutó `TEST` |
 
 ## Consumirlo desde un agente: `refuto mcp-serve`
@@ -244,6 +270,30 @@ El producto es `refuto`. «Harness» aparece como **nombre común** para el conc
 gobierno, nunca como nombre del producto. Se conservan sin renombrar, porque son contrato con
 espacios ya instalados: el directorio `.harness/`, las variables `HARNESS_*`, los identificadores
 de esquema `harness.*/v1` y el prefijo `harness-guard` con el que el guardián firma sus mensajes.
+
+## Dónde encaja en TELHAR
+
+`refuto` es la capa de **gobierno y evidencia** del ecosistema; no hace el trabajo de los demás.
+
+| Pieza | Qué hace | Estado medido, 2026-11-19 |
+|---|---|---|
+| **refuto** | política, guardián, puertas, diario | motor activo; suite completa en verde (**E3**, ver «Qué está probado») |
+| **Mnḗmē** | memoria persistente, consultada por un puente MCP de sólo lectura | fuera de este repositorio |
+| **Vestigium** | custodia y firma de evidencia | `BLOCKED`: sin ADR de custodia ni prueba de concepto. Una firma válida prueba integridad contra una clave, **no** que el productor estuviera autorizado |
+
+La fase en curso, **FASE-D** (aseguramiento, integración y deuda de confianza), está en
+[`docs/FASE-D.md`](docs/FASE-D.md): lo que se midió, lo que sigue abierto y lo que sólo una persona
+puede dar. Los pasos humanos tienen guion: `experimental/fase_d_pendientes.py`.
+
+## Identidad
+
+La marca es la de TELHAR: un gato geométrico en `navy` cuyos bigotes en `mint` significan **estado
+activo**. Aquí ese bigote es el guardián enganchado. La paleta es `navy #131A2B`, `canvas #F9F9F8`,
+`mint #A8DCCB`, `mintDark #517F77` y `gold #C7995B`; en los diagramas, `mint` es lo que se permite
+o se demostró y `gold`, lo que se pregunta o se niega. Los activos oficiales no se editan: ver
+[`assets/brand/PROCEDENCIA.md`](assets/brand/PROCEDENCIA.md).
+
+<p align="center"><img src="assets/brand/catmark-active.svg" alt="Signo de TELHAR en estado activo" width="120"></p>
 
 ## Estado
 

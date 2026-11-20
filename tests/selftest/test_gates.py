@@ -68,6 +68,17 @@ class TestGatePolicy(GateCase):
         with Workspace("pol-ok") as ws:
             ws.manifest(agents={"claude": {"required": True}})
             ws.policy()
+            # Un espacio «con política aplicada» tiene el lanzador que invocan los ganchos.
+            # Hasta el 2026-11-19 este caso positivo no lo instalaba y aprobaba igual, porque
+            # la puerta probaba `-m core.guard` del árbol en vez de `.harness/bin/guard`: la
+            # prueba afirmaba que un espacio sin lanzador está gobernado, y no lo está.
+            from pathlib import Path
+            from core import wire
+            raiz = Path(__file__).resolve().parents[2]
+            wire._instalar_lanzador(ws.root, raiz, runtime="claude", dry_run=False)
+            # El manifiesto EXIGE claude: un espacio gobernado lo tiene enganchado. Sin esto la
+            # puerta (desde la revisión del 2026-11-19) da FAIL, y es lo correcto.
+            wire.wire_claude(ws.root, harness_root=raiz)
             self.assert_status(run_gate("G-POLICY", ws.context()), PASS)
 
     def test_negativo_guardian_desactivado(self):
