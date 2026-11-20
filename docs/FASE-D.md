@@ -143,3 +143,18 @@ Un revisor con contexto limpio (`semantic_reviewer`) dio **APPROVE_WITH_CHANGES*
 | 8, 10–12 | Guion: `--si` aplicaba a `gates/**` sin preguntar; Ctrl-C seguía; `mneme` daba PASS si `git` fallaba; `codex` no distinguía `✗` | Corregidos |
 | 6 | El diagrama de estados muestra `NOT_RUN` y el tipo implementa `NOT_EXECUTABLE` | Se mantiene: el diagrama dibuja el **contrato** (como `AGENTS.md`) y el README explica la divergencia justo debajo |
 | 15 | Nombres internos en un repositorio público | Decisión de la persona propietaria |
+
+## 13. Integración agnóstica de evidencia y memoria (2026-11-20)
+
+Ciclo completo: investigación → diseño → implementación → ataque → medición real.
+
+| Paso | Resultado |
+|---|---|
+| Investigación | `docs/research/2026-11-20-evidencia-y-memoria.md`: estándares (in-toto, DSSE, SLSA, SCITT), papers de memoria y ataques (AgentPoison, MINJA, sleeper), MCP, foros, sistemas propios y diarios medidos |
+| Decisión | ADR-0025: dos puertos, nunca uno |
+| Implementación | `core/atestacion.py` (checkpoint DSSE, verificador, vocabulario puente) y `core/memoria_puerto.py` (proveedor local y MCP genérico, capacidades, cuarentena, rastro en el diario). CLI: `evidence --attest/--verify-attestation`, `memory recall/providers`. Esquema: `memory.providers` |
+| Pruebas | 50 adversariales (tras una revisión independiente que encontró 4 fallos altos y 6 medios, todos corregidos): firma ausente, forjada, de clave no confiable o traída por el sobre; diario reescrito o truncado; payload alterado; contenido hostil; campos ausentes; error de scope; proveedor caído; cuarentena. Doce guardas comprobadas **portantes** neutralizándolas; tres pruebas que no lo eran se reforzaron |
+| Medición real (E4) | Un diario de producto real (>200 000 eventos, con discontinuidades): checkpoint de menos de 1 KB, integridad `PASS`, autoría `BLOCKED`. Puente MCP de memoria real con la identidad deshabilitada a propósito (sin red ni llavero): `INCONCLUSIVE`, registrado |
+| Defecto hallado al medir | `splitlines()` partía eventos con U+2028 → FAIL falso. Corregido, con regresión portante |
+
+Abierto: firma (B5), identidad de agente (escritura externa y `role`), puente DSSE→COSE para SCITT, servidor de memoria de referencia (`NOT_RUN`: exige descargar un paquete), y la exposición de los puertos por `mcp-serve`.

@@ -87,8 +87,16 @@ class Memory:
         clean_why, _ = redact(why)
         path = self._path(layer, key)
         existing = self.recall(layer, key)
+        etiquetas = set(tags or []) | ({"redactado"} if hits else set())
+        # Una nota en cuarentena (escrita desde un origen no confiable, core/memoria_puerto.py)
+        # no sale de ella por reescribirse sin origen: sólo un origen confiable la libera.
+        # Sin esto, `remember` sobre la misma clave la dejaba activa (revisión 2026-11-20).
+        if existing and "cuarentena" in (existing.tags or []) \
+                and not etiquetas & {"origen:persona", "origen:guardian"}:
+            etiquetas |= {"cuarentena", *[t for t in existing.tags or []
+                                          if t.startswith("origen:")]}
         note = Note(layer=layer, key=key, body=clean_body, why=clean_why, source=source,
-                    tags=sorted(set(tags or []) | ({"redactado"} if hits else set())),
+                    tags=sorted(etiquetas),
                     created_at=(existing.created_at if existing else now()),
                     updated_at=now(), digest=sha256_text(clean_body)[:16])
         path.parent.mkdir(parents=True, exist_ok=True)

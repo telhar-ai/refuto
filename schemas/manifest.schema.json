@@ -281,6 +281,73 @@
           "minLength": 1
         }
       }
+    },
+    "memory": {
+      "type": "object",
+      "description": "Proveedores de memoria del puerto agnostico (core/memoria_puerto.py, ADR-0025). `local` existe siempre; un proveedor declarado aqui es lo unico que refuto consulta. Lo que el proveedor no declara queda UNKNOWN.",
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "transport"
+            ],
+            "properties": {
+              "transport": {
+                "enum": [
+                  "mcp"
+                ]
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "tools": {
+                "type": "object",
+                "properties": {
+                  "recall": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "items": {
+                "type": "string"
+              },
+              "capabilities": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
