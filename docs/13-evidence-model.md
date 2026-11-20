@@ -68,3 +68,13 @@ $$h_i = \text{SHA256}(h_{i-1} \parallel \text{"\n"} \parallel \text{CanonicalJSO
 
 Donde $\text{CanonicalJSON}(e)$ ordena lexicográficamente las claves y excluye el campo de huella `$h$`.
 * **Propiedad:** Alterar, eliminar o reordenar un evento intermedio rompe todos los hashes posteriores, dejando la cadena en estado `ROTA` de forma demostrable.
+
+---
+
+## Exportación a otros sistemas (2026-11-20)
+
+La evidencia sale de refuto como **checkpoint** del diario, no como eventos: un in-toto
+Statement v1 (`predicateType` `urn:refuto:predicate:ledger-checkpoint:v1`, `subject` = la cabeza
+de la cadena) dentro de un sobre DSSE. Integridad y autoría se verifican por separado; sin firma,
+la autoría es `BLOCKED`. Diseño, alternativas y límites en
+[ADR-0025](decisions/ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md).

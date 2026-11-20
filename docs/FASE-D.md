@@ -91,18 +91,21 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 
 `NOT_RUN`. No se revisó ADR-0017 (el fichero del repo se titula «ancla certificada por consenso»), ni se midió KMS. Los pasos siguientes son los del plan original: ADR con dos alternativas, PoC aislado con clave de prueba, y separación productor, firmante y propietario de la clave. **Gate: BLOCKED**, sin cambios.
 
-## 8. Resumen de gates
+## 8. Resumen de gates (actualizado el 2026-11-20)
 
 | Gate | Estado | Motivo |
 |---|---|---|
-| D0 · estado real | PASS parcial | Reconstruido para `refuto`, TELHAR y `harness`; MRs y pipelines no consultados |
-| G-POLICY parche | PASS (aplicado) | Aplicado el 2026-11-19 con el guion; suite en `a40cf5d`: 1742 descubiertas, PASS=1728, FAIL=0, XFAIL=2, SKIP=12, estado PASS (E3). Falta demostrar el efecto sobre TELHAR con la puerta nueva |
-| Codex | DEGRADED | Configurado y decisión probada; falta aprobar `/hooks` y probar dentro del runtime |
-| OpenCode | DEGRADED | Configurado y decisión probada; falta probar dentro del runtime |
-| Ponytail | DECISION REQUIRED | Sin hallazgos adversos; decisión de la persona |
-| mneme_puente | SEPARATE_CHANGE (provisional) | MR !3 no ubicado |
-| Gemini | DEGRADED | Deriva 0.55.1 → 0.57.0 sin medir |
-| Vestigium | BLOCKED | Sin ADR ni PoC |
+| D0 · estado real | PASS parcial | Reconstruido para `refuto`, TELHAR y `harness`; pipelines de GitLab inexistentes (no hay `.gitlab-ci.yml`) |
+| G-POLICY | **PASS** | En `main` desde el MR !21 (`cca2321`), con las tres correcciones de la revisión independiente. Sobre TELHAR: PASS, 5 agentes auditados. Sobre refuto: PASS tras reenganchar su lanzador, que era del 2026-09-22 y no reenviaba `--post` |
+| Motor publicado | **PASS** | `ccdcf6c` activo; se probó a sí mismo en copia aislada (1795 pruebas, OK). Vuelta atrás: `refuto engine use --commit <anterior>` |
+| Codex | DEGRADED | Configurado y decisión del guardián probada; falta aprobar `/hooks` y observarlo dentro del runtime. `chat` todavía no lo abre como gobernado |
+| OpenCode | DEGRADED | Configurado y decisión probada; falta observarlo dentro del runtime. Mismo límite de `chat` |
+| Gemini | NOT_APPLICABLE | Retirado del uso; Antigravity lo sustituye. `doctor` sigue avisando de su deriva mientras esté instalado |
+| Ponytail | DECISION REQUIRED | Sin hallazgos adversos; huella reproducible fijada; decisión de la persona |
+| mneme_puente | SEPARATE_CHANGE (provisional) | Diff respaldado; MR !3 no ubicado |
+| Puertos de evidencia y memoria | **PASS (E3/E4)** | ADR-0025, MR !22. Ver §13 |
+| Vestigium · firma | BLOCKED | Sin ADR de custodia (B5). Todo checkpoint verifica con autoría `BLOCKED` |
+| H-D01 (stdin vacío → `allow`) | FAIL abierto | Medido; sin corregir: hace falta capturar las cargas reales de cada runtime |
 
 ## 9. Siguiente trabajo
 
