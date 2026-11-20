@@ -151,6 +151,23 @@ evidencia estructurada → informe humano       NUNCA al revés
 Un informe HTML del que después se extraen datos es una captura con pretensiones. Lo que se
 audita dentro de un año es el JSONL.
 
+### 7b · Puertos hacia otros sistemas (`core/atestacion.py`, `core/memoria_puerto.py`)
+
+Dos puertos, nunca uno ([ADR-0025](docs/decisions/ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md)):
+
+```
+diario ──► checkpoint (cabeza + tamaño) ──► in-toto Statement ──► DSSE ──► cualquier sistema de evidencia
+                                                                  └─► verificador: firmas sobre los bytes,
+                                                                      claves suyas, integridad contra el diario
+
+agente ──► memory recall ──► proveedor (local │ MCP declarado) ──► Recuerdo normalizado (dato, UNKNOWN si falta)
+                         └─► diario: memory/recall con huellas, no texto
+```
+
+- **Evidencia** sale como checkpoint, no como eventos: pesa menos de 1 KB, no expone argumentos sensibles y basta para que un tercero que lo guarde detecte una reescritura.
+- **Memoria** entra por un proveedor que declara sus capacidades. refuto no rellena lo que el proveedor no da.
+- La memoria puede referenciar evidencia; la evidencia nunca depende de la memoria.
+
 ### 8 · Documentación generada (`core/docs.py`)
 
 `SUPPORT_MATRIX.md` se genera de la sonda con `refuto docs`: sólo puede decir lo que la máquina

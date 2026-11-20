@@ -10,6 +10,38 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-11-19/20 · FASE-D: la política por el camino real, y dos puertos agnósticos
+
+Cambios fusionados en `main` por los MR !21 (`cca2321`) y !22 (`ccdcf6c`). `VERSION` no se movió:
+asignar número es una decisión de publicación, no de este registro. Mediciones en macOS arm64,
+Python 3.15.2.
+
+**G-POLICY juzga la política que se aplica, por el camino que ejecutan los ganchos.**
+- Carga la política con `Policy.load` (resuelve `extends`), no con `from_dict`: la puerta juzgaba otra política.
+- Ejecuta el lanzador `.harness/bin/guard` y no `-m core.guard` del árbol, y exige que una escritura legítima pase: un lanzador sin motor «bloquea» todo y eso no es gobernar.
+- Audita el guardián de cada agente en uso **o exigido** por el manifiesto.
+- Exige que el lanzador sea byte a byte el que genera `core.launcher`: un guion que imitaba la sonda aprobaba.
+- La sonda deniega una ruta protegida **inexistente**: antes dejaba la huella de `policy.json` en el diario y fabricaba contradicciones.
+- Efecto medido: el lanzador del propio repositorio era del 2026-09-22 y no reenviaba `--post`. La puerta lo detectó y se reenganchó.
+
+**Puertos de evidencia y memoria (ADR-0025).**
+- `refuto evidence --attest` emite un checkpoint del diario (cabeza y tamaño) como in-toto Statement v1 en DSSE. `--verify-attestation` comprueba las firmas sobre los bytes antes de interpretar el payload, con claves que aporta el verificador (`--trusted-key`), y comprueba la integridad contra el diario actual. Sin firma, la autoría es `BLOCKED`.
+- `refuto memory recall --provider P` consulta la memoria local o cualquier servidor MCP declarado en `memory.providers`. Lo no declarado queda `UNKNOWN`; los recuerdos se entregan como dato; cada consulta deja en el diario la huella de la consulta y la de cada resultado, no su texto. `memory providers` lista las capacidades.
+- `refuto memory remember --origen` escribe por el puerto: los orígenes `herramienta`, `externo` y `modelo` entran en cuarentena, y una reescritura sin origen confiable no los saca de ella.
+- `core/mcp.py`: admite notificaciones sin `id`, escribe a stdin en un hilo con plazo (un servidor que no leía colgaba la llamada) y acota la línea de respuesta a 8 MiB (una línea sin fin agotaba la memoria).
+
+**Defectos encontrados al medir con datos reales.**
+- El primer verificador partía el diario con `splitlines()`, que corta en U+2028/U+2029. Sobre un diario real de más de 200 000 eventos daba un FAIL falso de «diario reescrito». El framing es sólo `\n`.
+- Un sobre vacío verificaba como `NOT_APPLICABLE` y salía con 0: ahora es FAIL.
+
+**Pruebas.** Suite: 1795 descubiertas, PASS=1781, FAIL=0, XFAIL=2, SKIP=12 (`675addd`). 50 pruebas adversariales nuevas en `tests/adversarial/test_puertos_evidencia_memoria.py` y 10 en `tests/unit/test_g_policy_lanzador.py`. Doce guardas comprobadas portantes neutralizándolas en memoria. Dos revisiones independientes: la de G-POLICY encontró 3 aprobados indebidos y la de los puertos, 4 fallos altos y 6 medios; todos están corregidos con su prueba.
+
+**README.** Identidad visual de TELHAR (activos oficiales sin editar, `assets/brand/PROCEDENCIA.md`), tabla de runtimes remedida, y la divergencia `wire`/`chat` declarada.
+
+**Abierto.** La custodia de clave (B5), la identidad de agente (`role` vacío en el 100 % de los eventos medidos), H-D01, Codex y OpenCode dentro de su runtime, y el puente DSSE→COSE para SCITT.
+
+---
+
 ## 0.8.4 — *sin publicar* · el control de secretos medía el clon, no el repositorio
 
 Medido el **2026-10-31**, macOS 25.4.0, al intentar publicar la rama de 0.8.3. El `pre-push`

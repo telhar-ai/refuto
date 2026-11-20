@@ -3,8 +3,32 @@
 Qué está demostrado, a qué nivel, y qué sigue abierto. Este documento existe para que nadie
 tenga que deducirlo leyendo el `CHANGELOG`.
 
-**Última revisión:** 2026-09-22. **Máquina de las mediciones:** macOS arm64, Darwin 25.4.0,
-Python 3.14.6 y 3.12. Toda cifra sin fecha y sin comando en el resto de la documentación es un
+**Última revisión:** 2026-11-20 (sección siguiente); el resto, 2026-09-22. **Máquina de las mediciones:** macOS arm64, Darwin 25.4.0,
+Python 3.14.6 y 3.12. Toda cifra sin fecha y sin comando en el resto de la## Revisión del 2026-11-20
+
+Esta sección manda sobre las tablas de abajo, que conservan su fecha (2026-09-22/23) y no se han
+vuelto a medir fila a fila. Mediciones en macOS arm64, Python 3.15.2.
+
+| Afirmación | Nivel | Evidencia |
+|---|---|---|
+| La suite completa pasa | `E3` | `python3 refuto.py selftest` en `675addd` → 1795 descubiertas, PASS=1781, FAIL=0, XFAIL=2, SKIP=12, `estado=PASS`; repetida por `refuto engine publish` en copia aislada al publicar `ccdcf6c` |
+| G-POLICY juzga la política efectiva, el lanzador real y el guardián de cada agente usado o exigido | `E3` · `E4` | `tests/unit/test_g_policy_lanzador.py`, cada caso con control negativo; PASS sobre dos espacios reales (2026-11-20) |
+| Codex y OpenCode tienen guardián **enganchable** | `E2` · `E4` | `refuto policy wire --agent codex --agent opencode` y `policy audit`; el guardián decide bien con cargas sintéticas de su forma medida. **Dentro** del runtime: `NOT_RUN` |
+| Checkpoint del diario en in-toto/DSSE, con integridad y autoría por separado | `E3` · `E4` | `tests/adversarial/test_puertos_evidencia_memoria.py`; sobre un diario real de más de 200 000 eventos: integridad PASS, autoría BLOCKED |
+| Memoria por proveedor declarado (local o MCP), como dato, con rastro y cuarentena | `E3` · `E4` | misma batería; contra el puente MCP de memoria real con la identidad deshabilitada a propósito: `INCONCLUSIVE`, registrado |
+
+| Sujeto | Estado | Por qué |
+|---|---|---|
+| Firma del checkpoint | `BLOCKED` | la custodia de clave no está decidida (FASE-D, B5); refuto sólo verifica |
+| Atribuir un evento a un agente | `NOT_RUN` | `role` vacío en el 100 % de los eventos de los dos diarios medidos |
+| stdin vacío en el guardián | `FAIL` | sale `allow` (H-D01); sin corregir |
+| `chat` con Codex u OpenCode | `NOT_RUN` | `core/session.py::GUARDABLE` sólo admite claude, kiro y antigravity |
+| Recall autenticado contra la memoria del producto | `NOT_RUN` | exige la sesión de una persona; renovarla puede revocarla |
+
+Detalle y cronología: [`FASE-D.md`](FASE-D.md). Decisión de los puertos:
+[`decisions/ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md`](decisions/ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md).
+
+ documentación es un
 defecto: repórtelo.
 
 ## La escala

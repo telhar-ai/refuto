@@ -76,10 +76,18 @@ línea y marcharse. Y hay un ataque que la cadena por sí sola no ve: **cortar l
 los eslabones restantes consistentes. Se cierra publicando la cabeza fuera del árbol; sin
 ancla publicada queda `NOT_PROVEN`.
 
-**Dónde está enganchada de verdad la capa 2** (medido el 2026-09-22, `E1`, lectura de
-`refuto.py::policy wire` y `core/guard.py`): `claude`, `kiro` y `antigravity`. Para `gemini` y
-`opencode` la política **se compila y no se engancha**; `codex` no tiene gancho. En esos tres, la
-única capa efectiva es la 3. Ver la tabla de capacidades del [`README.md`](README.md).
+**Checkpoint para terceros** (2026-11-20, ADR-0025). `refuto evidence --attest` emite la cabeza y
+el tamaño del diario como in-toto Statement en DSSE. Quien lo guarde fuera del árbol detecta
+después una reescritura o un corte de la cola (`--verify-attestation`). **Sin firma no prueba
+autoría**: cualquiera con acceso al diario puede emitir uno coherente, y por eso la autoría
+verifica como `BLOCKED` mientras la custodia de clave (FASE-D, B5) no esté decidida. Las claves
+confiables las aporta el verificador; las que trae el sobre se ignoran.
+
+**Dónde está enganchada de verdad la capa 2** (medido el 2026-11-19, `E2`, `refuto policy wire`
+y `policy audit`): `claude`, `kiro`, `antigravity`, `codex` (con aprobación humana en `/hooks`)
+y `opencode` (plugin `execute.before`). Enganchado no es observado: en `codex`, `opencode` y
+`antigravity` la decisión dentro del runtime sigue `NOT_RUN`. `gemini` no tiene enganche y está
+retirado del uso. Ver la tabla de capacidades del [`README.md`](README.md).
 
 ## Amenazas con prueba adversarial
 
@@ -126,6 +134,14 @@ La propiedad que eso da, dicha sin exagerar: **no depende de reconocer el texto 
 es una defensa completa — el guardián sólo ve lo que el gancho le pasa, y un runtime sin gancho o
 una sesión con privilegios de root quedan fuera de su alcance (ver «Lo que este modelo NO
 cubre»).
+
+**Memoria como vector** (2026-11-20). Los ataques medidos contra memoria de agentes
+(AgentPoison, MINJA, «sleeper memory poisoning») entran por contenido, no por transporte. El
+puerto de memoria (`core/memoria_puerto.py`) no los detecta: los **contiene**. Todo recuerdo se
+entrega marcado como dato; lo escrito desde un origen no confiable entra en cuarentena y no se
+devuelve salvo que se pida; los campos de procedencia que el proveedor no declara quedan
+`UNKNOWN`; y cada consulta deja rastro en el diario. Fuentes:
+[`docs/research/2026-11-20-evidencia-y-memoria.md`](docs/research/2026-11-20-evidencia-y-memoria.md).
 
 ## Secretos
 

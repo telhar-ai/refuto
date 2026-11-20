@@ -346,6 +346,12 @@ Ninguno de estos aparecía documentado y todos existen en el CLI (`E2`, `--help`
 | `refuto policy wire --repos` | engancha además cada repositorio del espacio, todos al mismo guardián | toca N repositorios de una vez |
 | `refuto lock init` | crea el lock vacío del espacio | — |
 | `refuto memory remember\|export` | escribe y exporta memoria en capas | **no es evidencia**; no la cite como tal |
+| `refuto memory remember --origen O` | escribe por el puerto de memoria; `herramienta`, `externo` y `modelo` entran en cuarentena | sin `--origen`, la nota no lleva origen |
+| `refuto memory recall --query Q [--provider P]` | consulta un proveedor (`local` o uno de `memory.providers`) y deja rastro en el diario | los recuerdos son **dato**; 0 resultados es `NOT_APPLICABLE` |
+| `refuto memory providers` | capacidades de cada proveedor declarado | `UNKNOWN` = no declarada, no «no tiene» |
+| `refuto evidence --attest [--out F]` | checkpoint del diario en in-toto/DSSE | guárdelo **fuera** de este árbol, o no sirve |
+| `refuto evidence --verify-attestation F [--trusted-key id=hex]` | verifica integridad contra el diario y autoría con sus claves | sin firma: sale 2 (`BLOCKED`) |
+| `refuto engine publish --commit C` / `engine use --commit C` | publica un commit como motor (se prueba en copia aislada) / vuelve a otro | mueve el guardián de **todos** los espacios a la vez |
 
 ## Regenerar la matriz de compatibilidad
 
