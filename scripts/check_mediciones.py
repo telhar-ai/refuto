@@ -82,6 +82,23 @@ def _pruebas_por_suite() -> dict:
     return fuera
 
 
+def _estructura() -> dict:
+    """Puertas, roles, fases y adapters: lo que la fila «13 puertas · …» afirma.
+
+    Se añadió el 2026-11-20 porque la fila decía «5 adapters» desde el 2026-10-03, cuando ya
+    eran 6, y nadie lo vio: este control sólo vigilaba el censo de pruebas.
+    """
+    import json
+    sys.path.insert(0, str(RAIZ))
+    from adapters.registry import ADAPTERS
+    from core.lifecycle import PHASES
+    from gates.base import GATES
+    roles = json.loads((RAIZ / "roles" / "registry.json").read_text(encoding="utf-8"))
+    return {"puertas": len(GATES), "roles": len(roles.get("roles", roles)),
+            "fases": len(PHASES), "adapters": len(ADAPTERS)}
+
+
+
 def _controles_del_preflight() -> int:
     import importlib.util
 
@@ -109,6 +126,14 @@ COMPROBACIONES = (
     ("suma del reparto", r"adversarial \d+ = \*\*(\d+)\*\*",
      lambda: sum(_pruebas_por_suite().values())),
     ("controles del preflight", r"→ \*\*PASS, (\d+) controles\*\*", _controles_del_preflight),
+    ("puertas", r"(\d+) puertas · \d+ roles · \d+ fases · \d+ adapters",
+     lambda: _estructura()["puertas"]),
+    ("roles", r"\d+ puertas · (\d+) roles · \d+ fases · \d+ adapters",
+     lambda: _estructura()["roles"]),
+    ("fases", r"\d+ puertas · \d+ roles · (\d+) fases · \d+ adapters",
+     lambda: _estructura()["fases"]),
+    ("adapters", r"\d+ puertas · \d+ roles · \d+ fases · (\d+) adapters",
+     lambda: _estructura()["adapters"]),
 )
 
 

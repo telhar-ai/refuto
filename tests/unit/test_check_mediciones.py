@@ -67,6 +67,30 @@ class TestSabeDecirQueNo(unittest.TestCase):
         self.assertIn("no se encontró", problemas[0])
 
 
+class TestEstructura(unittest.TestCase):
+    """La fila «13 puertas · …» decía «5 adapters» desde el 2026-10-03 con 6 registrados."""
+
+    ESTRUCTURA = tuple(c for c in CM.COMPROBACIONES
+                       if c[0] in ("puertas", "roles", "fases", "adapters"))
+
+    def test_las_cuatro_cifras_estan_vigiladas(self):
+        self.assertEqual(4, len(self.ESTRUCTURA))
+
+    def test_detecta_el_adapter_que_faltaba(self):
+        real = CM._estructura()                                          # noqa: SLF001
+        texto = (f"{real['puertas']} puertas · {real['roles']} roles · "
+                 f"{real['fases']} fases · {real['adapters'] - 1} adapters")
+        problemas, _ = CM.revisar(texto, self.ESTRUCTURA)
+        self.assertEqual(1, len(problemas), problemas)
+        self.assertIn("«adapters»", problemas[0])
+
+    def test_no_marca_la_fila_correcta(self):
+        real = CM._estructura()                                          # noqa: SLF001
+        texto = (f"{real['puertas']} puertas · {real['roles']} roles · "
+                 f"{real['fases']} fases · {real['adapters']} adapters")
+        self.assertEqual(([], 4), CM.revisar(texto, self.ESTRUCTURA))
+
+
 def _fila(pasan: int, total: int, fallan: int | None = None) -> str:
     """Una fila de la suite como la escribe el README, para ejercitar el criterio."""
     txt = f"| La suite | **E3** | `python3 refuto.py selftest` → **{pasan}/{total}, 5 omitidas**"
