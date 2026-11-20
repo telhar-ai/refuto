@@ -62,7 +62,7 @@ Pruebas contra el guardián real (`.harness/bin/guard`, motor publicado), cargas
 
 ## 4. B1 · Ponytail 5.3.2 (análisis estático, solo lectura)
 
-Fuente: `DietrichGebert/ponytail`, commit `09c434ab…` según `installed_plugins.json`. Instalación en `~/.claude/plugins/cache/ponytail/ponytail/5.3.2`, 216 ficheros, huella agregada SHA-256 del árbol `038083306ece026472970ec94d56260cfe4f15403684b737284d0c9609ebef4d`. Alcance de instalación: `project`.
+Fuente: `DietrichGebert/ponytail`, commit `09c434ab…` según `installed_plugins.json`. Instalación en `~/.claude/plugins/cache/ponytail/ponytail/5.3.2`, 216 entradas de fichero (214 medidos; se excluye `.in_use/`, un marcador de sesión), huella agregada SHA-256 (lista `sha256  ./ruta` ordenada por bytes, sin `.in_use/`; la primera medición del informe incluía ese marcador y usaba el orden del locale, y no era reproducible) `efa7540b7f5dff3d15f19f2666cac325afb7a87914c589823093c52df307730f`. Alcance de instalación: `project`.
 
 | Capa | Observado (E4, lectura de código) |
 |---|---|
@@ -112,3 +112,7 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 4. `refuto lock init` en TELHAR (el `doctor` lo marca; lo ejecuta una persona).
 5. Medición local de Gemini 0.57.0; ADR y PoC de firma; política de cadena de suministro.
 6. Investigación externa (OWASP, NIST, MITRE, CVE, comparativa de herramientas): `NOT_RUN`. No se citó ninguna fuente que no se haya consultado.
+
+## 10. Guion de pendientes humanos
+
+`docs/remediation/fase_d_pendientes.py` ejecuta, con confirmación y respaldo, los pasos que requieren a una persona: aplicar el parche G-POLICY y la suite, verificar Codex y OpenCode, `lock init`, medir la huella de Ponytail, preservar el diff de `mneme_puente.py` y revisar Antigravity. `--simular` no escribe nada. Los pasos de decisión o de interfaz (aprobar `/hooks`, retener o retirar Ponytail, commitear mneme) quedan como `MANUAL`: el guion los imprime y no los ejecuta. Gemini se retiró; su aviso de deriva en `doctor` es informativo mientras siga instalado (el `doctor` no lee qué agentes se usan, sino qué runtimes encuentra).
