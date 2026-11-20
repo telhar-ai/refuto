@@ -15,10 +15,18 @@
 | [0019](ADR-0019-discontinuidades-declaradas.md) | Una rotura de la cadena que una persona reconoce se declara —con su causa, su línea y sus digests— y la cadena queda `CICATRIZADA`, ni íntegra ni rota · **2026-09-28** | que el ancla aprenda a certificar tramos en vez de la cadena entera |
 | [0020](ADR-0020-la-regla-habla-de-la-elevacion.md) | Pedir privilegio se rechaza por lo que la orden HACE, no por el nombre del binario; ceder privilegio no es pedirlo · **2026-09-29** | que el agente deje de correr con el uid del operador |
 | [0024](ADR-0024-la-concesion-nombra-su-canal-y-su-runtime.md) | Una concesión declara qué canal levanta (`lifts`) y en qué runtimes vale (`runtimes`); los dos obligatorios, y sin ellos no concede nada · **2026-10-31** | que un runtime ofrezca a un gancho la forma de PROVOCAR una aprobación humana, y no sólo de responder a la suya |
+| [0025](ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md) | Dos puertos agnósticos: un checkpoint del diario como in-toto Statement en DSSE, y memoria por proveedor declarado (local o MCP) entregada como dato, con rastro y cuarentena por origen · **2026-11-20** | una decisión de custodia (añade firmas al mismo sobre), un log SCITT operativo (puente a `COSE_Sign1`) o un proveedor de memoria que no hable MCP |
 
 Todos están fechados el 2026-08-27 salvo donde se diga otra cosa. Un ADR no caduca solo: si una
 decisión ya no describe el código, lo que corresponde es una revisión fechada dentro del propio
 ADR —como la que lleva el 0005—, no borrarla.
+
+## Decididos e implementados
+
+| ADR | Decisión | Implementación, medida el 2026-11-20 |
+|---|---|---|
+| [0025](ADR-0025-puertos-agnosticos-de-evidencia-y-memoria.md) | Dos puertos agnósticos: checkpoint in-toto/DSSE del diario y memoria por proveedor declarado | **`E3`** — `core/atestacion.py`, `core/memoria_puerto.py`, 50 pruebas en `tests/adversarial/test_puertos_evidencia_memoria.py`; **`E4`** sobre un diario real de producto (integridad `PASS`, autoría `BLOCKED`) y contra el puente MCP de memoria real con identidad deshabilitada (`INCONCLUSIVE`). Firma: `BLOCKED` (B5) |
+
 
 ## Decididos pero NO implementados
 

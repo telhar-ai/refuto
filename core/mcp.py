@@ -48,6 +48,9 @@ PROTOCOL_VERSION = "2026-07-28"
 #: Revisión con handshake `initialize`, para servidores que aún no migraron.
 LEGACY_PROTOCOL_VERSION = "2025-06-18"
 
+#: Tope de una línea de respuesta stdio (caracteres).
+MAX_LINEA = 8 * 1024 * 1024
+
 _CLIENT_INFO = {"name": "harness-mcp-probe", "version": "0.1.0"}
 
 #: `@servidor/herramienta` o `@servidor/*` o `@servidor`
@@ -113,13 +116,25 @@ def _rpc_stdio(command: str, args: list, env_extra: dict, requests: list,
     except (OSError, ValueError) as exc:
         return {}, f"no se pudo lanzar: {exc}", None
 
-    want = {r["id"] for r in requests}
+    # Las notificaciones (sin `id`) se envían y no se esperan: MCP exige
+    # `notifications/initialized` antes de `tools/call`, y no tiene respuesta.
+    want = {r["id"] for r in requests if "id" in r}
     got: dict = {}
     err: list = []
 
     def read_out():
         try:
-            for line in proc.stdout:                         # type: ignore[union-attr]
+            while True:
+                # Línea ACOTADA: un servidor hostil que nunca manda '\n' agotaba la memoria
+                # (medido el 2026-11-20: 5 GB de RSS en 6 s). Una línea más larga se descarta
+                # y se deja de leer: no hay respuesta legítima de ese tamaño.
+                line = proc.stdout.readline(MAX_LINEA)       # type: ignore[union-attr]
+                if not line:
+                    return
+                if len(line) >= MAX_LINEA and not line.endswith("\n"):
+                    err.append(f"respuesta de más de {MAX_LINEA} caracteres en una línea: "
+                               f"se descarta\n")
+                    return
                 line = line.strip()
                 if not line:
                     continue
@@ -142,15 +157,20 @@ def _rpc_stdio(command: str, args: list, env_extra: dict, requests: list,
         except (OSError, ValueError):
             pass
 
+    def write_in():
+        try:
+            for req in requests:
+                proc.stdin.write(json.dumps(req) + "\n")      # type: ignore[union-attr]
+            proc.stdin.flush()                                 # type: ignore[union-attr]
+        except (BrokenPipeError, OSError, ValueError) as exc:
+            err.append(f"stdin cerrado: {exc}\n")
+
     t_o = threading.Thread(target=read_out, daemon=True)
     t_e = threading.Thread(target=read_err, daemon=True)
-    t_o.start(); t_e.start()
-    try:
-        for req in requests:
-            proc.stdin.write(json.dumps(req) + "\n")          # type: ignore[union-attr]
-        proc.stdin.flush()                                     # type: ignore[union-attr]
-    except (BrokenPipeError, OSError) as exc:
-        err.append(f"stdin cerrado: {exc}\n")
+    # La escritura va en su hilo: un servidor que no lee stdin bloqueaba `write` FUERA del
+    # plazo y la llamada no volvía nunca (medido el 2026-11-20 con una carga de 2 MB).
+    t_w = threading.Thread(target=write_in, daemon=True)
+    t_o.start(); t_e.start(); t_w.start()
     t_o.join(timeout)
 
     terminate_tree(proc, close_streams=False)

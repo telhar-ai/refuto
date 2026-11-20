@@ -546,6 +546,17 @@ def cmd_memory(opts) -> int:
             print("uso: refuto memory remember --layer L --key K --body TEXTO [--why POR-QUÉ]",
                   file=sys.stderr)
             return EXIT_USAGE
+        if opts.origen:
+            # Por el puerto (ADR-0025): un origen no confiable entra en cuarentena.
+            from core.memoria_puerto import ProveedorLocal
+            r = ProveedorLocal(ws).escribir(opts.layer[0], opts.key, opts.body,
+                                            origen=opts.origen, por_que=opts.why or "",
+                                            fuente=opts.source or "")
+            if r["estado"] != PASS:
+                print(f"  {r['estado']} · {r['motivo']}", file=sys.stderr)
+                return exit_for(r["estado"])
+            print(f"  ✓ {Path(r['ruta']).relative_to(ws)} · {r['motivo']}")
+            return EXIT_OK
         p = mem.remember(opts.layer[0], opts.key, opts.body, why=opts.why or "",
                          source=opts.source or "")
         print(f"  ✓ {p.relative_to(ws)}")
@@ -554,7 +565,45 @@ def cmd_memory(opts) -> int:
         p = mem.export(ws / ".harness" / "evidence" / "memory-export.json")
         print(f"  ✓ {p.relative_to(ws)}")
         return EXIT_OK
+    if opts.action in ("recall", "providers"):
+        return _cmd_memory_puerto(opts, ws)
     return EXIT_USAGE
+
+
+def _cmd_memory_puerto(opts, ws: Path) -> int:
+    """Puerto de memoria (ADR-0025): cualquier proveedor, como dato, con rastro en el diario."""
+    from core import memoria_puerto as MP
+    from core.context import read_manifest
+
+    manifest = read_manifest(ws) or {}
+    if opts.action == "providers":
+        provs = {n: p.capacidades() for n, p in MP.proveedores(ws, manifest).items()}
+        if opts.json:
+            print(json.dumps(provs, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        print()
+        for n, caps in provs.items():
+            print(f"  {R.bold(n)}")
+            for c, v in caps.items():
+                print(f"    {c:<18} {v}")
+        print()
+        return EXIT_OK
+    c = MP.recordar(ws, opts.query or "", proveedor=opts.provider or "local", k=opts.k,
+                    manifest=manifest, incluir_cuarentena=opts.incluir_cuarentena)
+    if opts.json:
+        print(json.dumps(c.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        # Lo que devuelve un proveedor es dato no confiable: sin secuencias de control, que en
+        # una terminal pueden reescribir lo que la persona ve (revisión del 2026-11-20).
+        def limpio(x) -> str:
+            return "".join(ch if ch.isprintable() else "·" for ch in str(x))
+        print(f"\n  {c.estado} · {limpio(c.proveedor)} · {limpio(c.motivo)}")
+        for r in c.recuerdos:
+            print(f"    · [{limpio(r.estado)}] {limpio(r.contenido[:110])!r}")
+            print(R.dim(f"      productor={limpio(r.productor)} origen={limpio(r.origen)} "
+                        f"registro={limpio(r.tiempo_registro)} trato={r.trato}"))
+        print()
+    return exit_for(c.estado)
 
 
 def _politica_inicial(ctx, ws: Path, opts) -> tuple:
@@ -2171,6 +2220,8 @@ def cmd_evidence(opts) -> int:
     ws = _ws(opts)
     if getattr(opts, "anchor", False) or getattr(opts, "anchor_check", False):
         return _cmd_evidence_anchor(opts, ws)
+    if getattr(opts, "attest", False) or getattr(opts, "verify_attestation", ""):
+        return _cmd_evidence_attest(opts, ws)
     events = read_events(ws, kinds=opts.kind or None)
     tail = events[-opts.last:] if opts.last else events
     if opts.json:
@@ -2184,6 +2235,47 @@ def cmd_evidence(opts) -> int:
               f"{ev.get('outcome') or ev.get('verdict') or ''} "
               f"{R.dim(str(ev.get('target') or ev.get('run_id') or '')[:70])}")
     print()
+    return EXIT_OK
+
+
+def _cmd_evidence_attest(opts, ws: Path) -> int:
+    """Checkpoint del diario como in-toto/DSSE (ADR-0025): emitirlo, o verificar uno guardado."""
+    from core import atestacion as AT
+
+    if getattr(opts, "verify_attestation", ""):
+        try:
+            env = json.loads(Path(opts.verify_attestation).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"  no se pudo leer el sobre: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        claves = {}
+        for par in opts.trusted_key or []:
+            keyid, _, hexkey = par.partition("=")
+            try:
+                claves[keyid] = bytes.fromhex(hexkey)
+            except ValueError:
+                print(f"  --trusted-key mal formada: {par!r} (keyid=hex)", file=sys.stderr)
+                return EXIT_USAGE
+        v = AT.verificar(env, claves=claves, workspace=ws)
+        if opts.json:
+            print(json.dumps({k: x for k, x in v.items() if k != "statement"},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"\n  {v['estado']} · integridad {v['integridad']} · autoría {v['autoria']}")
+            print(f"  {v['motivo']}\n")
+        return exit_for(v["estado"])
+    try:
+        env = AT.sobre(AT.statement(ws))
+    except ValueError as exc:
+        print(f"  {BLOCKED} · {exc}", file=sys.stderr)
+        return EXIT_BLOCKED
+    texto = json.dumps(env, ensure_ascii=False, indent=2)
+    if opts.out:
+        Path(opts.out).write_text(texto + "\n", encoding="utf-8", newline="\n")
+        print(f"  ✓ checkpoint en {opts.out} · guárdelo FUERA de este árbol para que sirva",
+              file=sys.stderr)
+    else:
+        print(texto)
     return EXIT_OK
 
 
@@ -2858,7 +2950,15 @@ def build_parser() -> argparse.ArgumentParser:
     en.set_defaults(func=cmd_environments)
 
     me = sub.add_parser("memory", help="memoria en capas; no es evidencia")
-    me.add_argument("action", choices=["list", "summary", "remember", "export"])
+    me.add_argument("action", choices=["list", "summary", "remember", "export", "recall",
+                                       "providers"])
+    me.add_argument("--provider", default="local",
+                    help="con `recall`: `local` o un proveedor de `memory.providers` del manifiesto")
+    me.add_argument("--k", type=int, default=5)
+    me.add_argument("--origen", default="",
+                    help="con `remember`: persona|guardian|herramienta|externo|modelo; los tres "
+                         "últimos entran en cuarentena")
+    me.add_argument("--incluir-cuarentena", action="store_true", dest="incluir_cuarentena")
     me.add_argument("--layer", action="append", default=[])
     me.add_argument("--key", default="")
     me.add_argument("--body", default="")
@@ -2988,6 +3088,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="vuelve a verificar OFFLINE la última ancla contra el pin y el diario")
     e.add_argument("--membership-digest", default="",
                    help="pin de membresía aportado por el invocador; si discrepa del manifiesto → FAIL")
+    e.add_argument("--attest", action="store_true",
+                   help="emite un checkpoint del diario como in-toto Statement en DSSE (ADR-0025)")
+    e.add_argument("--out", default="", help="con --attest: fichero de salida")
+    e.add_argument("--verify-attestation", default="", dest="verify_attestation",
+                   help="verifica un checkpoint guardado contra el diario actual")
+    e.add_argument("--trusted-key", action="append", default=[], dest="trusted_key",
+                   help="keyid=clave_pública_hex que ESTE verificador confía (repetible)")
     e.add_argument("--json", action="store_true")
     e.set_defaults(func=cmd_evidence)
 
