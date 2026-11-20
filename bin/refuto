@@ -21,7 +21,7 @@ while [ -L "$SELF" ]; do
   esac
 done
 
-BIN_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+BIN_DIR=$(CDPATH='' cd -- "$(dirname -- "$SELF")" && pwd)
 REFUTO_PY="$BIN_DIR/../refuto.py"
 
 if [ ! -f "$REFUTO_PY" ]; then

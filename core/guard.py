@@ -86,6 +86,35 @@ _ORDEN = {
     "opencode": ("shell", "bash"),
 }
 
+def version_medida(runtime: str) -> str:
+    """La versión del runtime contra la que se MIDIÓ su contrato de admisión (`schema_version`)."""
+    import re
+    texto = (_SHAPES.get(runtime) or {}).get("schema_version", "")
+    m = re.search(r"(?:medido|verificado contra)\s+v?(\d+\.\d+(?:\.\d+)?)", texto)
+    return m.group(1) if m else ""
+
+
+def deriva_de_contrato(runtime: str, version_instalada: str) -> dict | None:
+    """`None` si el runtime instalado es de la misma `mayor.menor` que la medida; si no, la deriva.
+
+    R-05 dejó `schema_version` como dato que hace la deriva ATRIBUIBLE. Esto la hace DETECTABLE:
+    `refuto doctor` lo llama con la versión que da la sonda. Sin versión legible no se afirma
+    nada (ni deriva ni ausencia de ella).
+    """
+    import re
+    medida = version_medida(runtime)
+    m = re.search(r"(\d+)\.(\d+)", version_instalada or "")
+    if not medida or not m:
+        return None
+    if tuple(int(x) for x in m.groups()) == tuple(int(x) for x in medida.split(".")[:2]):
+        return None
+    return {"runtime": runtime, "instalada": m.group(0), "medida": medida,
+            "como_remedir": f"capture una carga real del gancho y páselela a "
+                            f"`python3 -m core.guard --runtime {runtime} --stdin`; si los campos "
+                            f"cambiaron, actualice `core.guard._SHAPES[\"{runtime}\"]` y su "
+                            f"`schema_version`"}
+
+
 #: Herramientas cuyo argumento principal es un sobre de parche unificado y no una ruta suelta.
 _HERRAMIENTAS_SOBRE = {
     "codex": ("apply_patch",),

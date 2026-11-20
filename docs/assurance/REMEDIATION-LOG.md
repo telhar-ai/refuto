@@ -854,9 +854,12 @@ análogo. Si un runtime renombra `command`, el guardián aprobaba en silencio to
 
 ### REMAINING_LIMITATION
 
-- **`schema_version` hace la deriva ATRIBUIBLE, no la DETECTA sola.** Cada decisión dice con qué
-  contrato se leyó, pero nada compara todavía la versión instalada de cada runtime con la
-  declarada. Ese es el siguiente paso, en `refuto doctor` o en `probe`.
+- ~~**`schema_version` hace la deriva ATRIBUIBLE, no la DETECTA sola.**~~ **Cerrado el mismo
+  día:** `refuto doctor` compara `mayor.menor` de cada runtime instalado con la versión medida
+  (`core.guard.deriva_de_contrato`), lo imprime en «Contrato del guardián», lo añade a
+  `payload.contratos` y deja en `next` el paso para volver a medir. Primera medición real
+  (2026-11-19): Gemini CLI instalado en **0.57.0** frente a un contrato medido contra **0.55.1**,
+  es decir, deriva. Es un aviso, no un fallo, porque la carga puede no haber cambiado.
 - `_ESCRITURA`, `_ORDEN` y `_LECTURA_*` siguen mantenidas a mano. Una herramienta de shell con
   nombre nuevo no entra en `orden-sin-comando`: cae en `carga-no-reconocida` solo si tampoco se
   reconoce ningún otro campo.
