@@ -2271,7 +2271,7 @@ def _cmd_evidence_attest(opts, ws: Path) -> int:
         return EXIT_BLOCKED
     texto = json.dumps(env, ensure_ascii=False, indent=2)
     if opts.out:
-        Path(opts.out).write_text(texto + "\n", encoding="utf-8")
+        Path(opts.out).write_text(texto + "\n", encoding="utf-8", newline="\n")
         print(f"  ✓ checkpoint en {opts.out} · guárdelo FUERA de este árbol para que sirva",
               file=sys.stderr)
     else:
