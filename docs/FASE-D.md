@@ -12,7 +12,7 @@ Cada afirmación lleva su nivel (`E0`–`E4`) y su estado. Lo que no se midió c
 | «1735 pruebas OK» | E4 | **CONTRADICCIÓN parcial** | El cargador descubre 1735; en la corrida con el parche (1742 descubiertas) el runner informa `PASS=1713 · SKIP=27 · XFAIL=2`. «OK» incluye omitidas y fallos esperados |
 | `refuto doctor`: gemini instalado 0.57.0, medido 0.55.1; claude, codex, kiro, opencode coinciden | E4 | DEGRADED (gemini) | `python3 refuto.py doctor` |
 | `doctor` informa además: sin `lock` (`G-LOCK` no puede afirmar nada), `aidlc` no instalado, y la sesión usa `ANTHROPIC_API_KEY` en vez de la suscripción | E4 | HECHO, **no estaba en el reporte** | `doctor` |
-| Selftest completo de `main` (`d386411`) | E3 | **INCONCLUSIVE** | `PASS=1721 · FAIL=0 · XFAIL=2 · SKIP=12`, 1735 descubiertas e iniciadas. El runner lo marcó INCONCLUSIVE porque el árbol cambió durante la corrida (esta sesión editó `docs/`). No certifica una revisión fija; se repite sobre el commit de esta rama |
+| Selftest completo de `main` (`d386411`) | E3 | **INCONCLUSIVE** (superado, ver §11) | `PASS=1721 · FAIL=0 · XFAIL=2 · SKIP=12`, 1735 descubiertas e iniciadas. El runner lo marcó INCONCLUSIVE porque el árbol cambió durante la corrida (esta sesión editó `docs/`). No certifica una revisión fija; se repite sobre el commit de esta rama |
 
 ## 2. B2 · G-POLICY
 
@@ -96,7 +96,7 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 | Gate | Estado | Motivo |
 |---|---|---|
 | D0 · estado real | PASS parcial | Reconstruido para `refuto`, TELHAR y `harness`; MRs y pipelines no consultados |
-| G-POLICY parche | BLOCKED | Lo debe aplicar una persona; verificado en copia aislada |
+| G-POLICY parche | PASS (aplicado) | Aplicado el 2026-11-19 con el guion; suite en `a40cf5d`: 1742 descubiertas, PASS=1728, FAIL=0, XFAIL=2, SKIP=12, estado PASS (E3). Falta demostrar el efecto sobre TELHAR con la puerta nueva |
 | Codex | DEGRADED | Configurado y decisión probada; falta aprobar `/hooks` y probar dentro del runtime |
 | OpenCode | DEGRADED | Configurado y decisión probada; falta probar dentro del runtime |
 | Ponytail | DECISION REQUIRED | Sin hallazgos adversos; decisión de la persona |
@@ -116,3 +116,14 @@ Sigue en **DEGRADED**: `doctor` informa 0.57.0 instalado frente a 0.55.1 medido.
 ## 10. Guion de pendientes humanos
 
 `experimental/fase_d_pendientes.py` ejecuta, con confirmación y respaldo, los pasos que requieren a una persona: aplicar el parche G-POLICY y la suite, verificar Codex y OpenCode, `lock init`, medir la huella de Ponytail, preservar el diff de `mneme_puente.py` y revisar Antigravity. `--simular` no escribe nada. Los pasos de decisión o de interfaz (aprobar `/hooks`, retener o retirar Ponytail, commitear mneme) quedan como `MANUAL`: el guion los imprime y no los ejecuta. Gemini se retiró; su aviso de deriva en `doctor` es informativo mientras siga instalado (el `doctor` no lee qué agentes se usan, sino qué runtimes encuentra).
+
+## 11. Ejecución del guion (2026-11-19)
+
+| Paso | Resultado |
+|---|---|
+| parche | Aplicado. La primera suite dio FAIL=2 **por el propio guion** (`check_wiring`: módulo que nadie importa; `test_portabilidad`: `text=True` suelto). Se corrigió el guion (movido a `experimental/` con su fila, y usa `TEXT_IO`), no las pruebas. Suite final en `a40cf5d`: PASS=1728, FAIL=0, XFAIL=2, SKIP=12, `estado=PASS`; `check_mediciones` y `check_schemas` OK |
+| codex / OpenCode | MANUAL: aprobar el gancho en `/hooks` de Codex y probar dentro de ambos runtimes |
+| lock | NOT_APPLICABLE: el manifiesto de TELHAR no declara `sources`, no hay nada que anclar. `doctor` seguirá marcando «sin lock» hasta decidir si TELHAR debe declarar fuentes |
+| ponytail | MANUAL: huella igual a la auditada. Decisión pendiente |
+| mneme | MANUAL: diff respaldado en `~/.refuto-fase-d-respaldo/`; sin commit |
+| antigravity | MANUAL: `doctor` no lista Antigravity entre los runtimes medidos (claude, codex, gemini, kiro, opencode). Pendiente averiguar por qué |
