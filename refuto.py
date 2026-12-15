@@ -542,6 +542,16 @@ def cmd_memory(opts) -> int:
         print()
         return EXIT_OK
     if opts.action == "remember":
+        if (opts.provider or "local") != "local":
+            # `--provider` sólo lo leía `recall`: medido el 2026-12-15, `remember --provider P`
+            # escribía en la memoria LOCAL y salía 0. Escribir fuera de refuto es BLOCKED
+            # (ADR-0025) hasta que exista una identidad de agente que lo autorice; ignorar el
+            # destino en silencio no es ninguna de las dos cosas.
+            print(f"  {BLOCKED} · escribir en el proveedor {opts.provider!r} no está "
+                  f"soportado: el puerto sólo escribe en `local` (ADR-0025). No se escribió "
+                  f"nada. Siguiente: escribe con `--provider local` o por la herramienta del "
+                  f"propio proveedor.", file=sys.stderr)
+            return exit_for(BLOCKED)
         if not (opts.layer and opts.key and opts.body):
             print("uso: refuto memory remember --layer L --key K --body TEXTO [--why POR-QUÉ]",
                   file=sys.stderr)
@@ -2953,7 +2963,8 @@ def build_parser() -> argparse.ArgumentParser:
     me.add_argument("action", choices=["list", "summary", "remember", "export", "recall",
                                        "providers"])
     me.add_argument("--provider", default="local",
-                    help="con `recall`: `local` o un proveedor de `memory.providers` del manifiesto")
+                    help="con `recall`: `local` o un proveedor de `memory.providers` del manifiesto; "
+                         "con `remember` sólo `local` (otro destino es BLOCKED)")
     me.add_argument("--k", type=int, default=5)
     me.add_argument("--origen", default="",
                     help="con `remember`: persona|guardian|herramienta|externo|modelo; los tres "

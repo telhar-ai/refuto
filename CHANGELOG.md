@@ -10,6 +10,20 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-12-15 · `memory remember` ya no ignora el proveedor
+
+- **Defecto de frontera:** `refuto memory remember --provider P` escribía en la memoria **local** y
+  salía 0. `--provider` sólo lo leía `recall`, así que quien creía escribir en un proveedor
+  externo escribía en otro sitio y recibía un verde. Ahora cualquier proveedor que no sea `local`
+  sale `BLOCKED` (código 2) y no escribe nada (ADR-0025). Pruebas:
+  `TestRememberNoIgnoraElProveedor` (2).
+- **Especificación (sin implementar):** `docs/superpowers/specs/2026-12-15-memoria-de-proyecto-por-el-puerto-design.md`
+  define cómo se consulta la memoria de proyecto de TELHAR por el puerto. La identidad y el
+  transporte HTTP/OAuth se quedan en TELHAR, como adaptador stdio; refuto mapea, marca como dato y
+  deja huella. Los criterios A1–A5 están en `NOT_RUN`.
+
+---
+
 ## Sin número de versión · 2026-11-19/20 · FASE-D: la política por el camino real, y dos puertos agnósticos
 
 Cambios fusionados en `main` por los MR !21 (`cca2321`) y !22 (`ccdcf6c`). `VERSION` no se movió:

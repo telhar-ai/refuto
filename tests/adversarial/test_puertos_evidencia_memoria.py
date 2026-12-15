@@ -443,3 +443,44 @@ class TestCLI(_Espacio):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRememberNoIgnoraElProveedor(unittest.TestCase):
+    """`memory remember --provider P` escribía en la memoria LOCAL y salía 0.
+
+    Medido el 2026-12-15: `--provider` sólo lo leía `recall`, así que quien creía escribir en
+    un proveedor externo escribía en otro sitio y recibía un verde. Escribir fuera es `BLOCKED`
+    (ADR-0025); ignorar el destino en silencio no es ninguna de las dos cosas.
+    """
+
+    def _cli(self, ws: Path, *args: str):
+        import subprocess  # nosec B404 — ejecutar el CLI real ES la medición
+        import sys
+        from core.proc import TEXT_IO
+        raiz = Path(__file__).resolve().parents[2]
+        return subprocess.run([sys.executable, str(raiz / "refuto.py"), "--workspace", str(ws),
+                               "memory", *args], capture_output=True, timeout=60, **TEXT_IO)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ws = Path(self.tmp.name)
+        (self.ws / ".harness").mkdir()
+
+    def _escrito(self) -> list:
+        return sorted((self.ws / ".harness").rglob("memory/**/*.md"))
+
+    def test_proveedor_externo_es_blocked_y_no_escribe_nada(self):
+        for extra in ([], ["--origen", "persona"]):
+            p = self._cli(self.ws, "remember", "--provider", "proyecto", "--layer", "project",
+                          "--key", "k", "--body", "x", *extra)
+            from core.envelope import EXIT_BLOCKED
+            self.assertEqual(p.returncode, EXIT_BLOCKED, (extra, p.stdout, p.stderr))
+            self.assertIn("BLOCKED", p.stderr)
+            self.assertEqual(self._escrito(), [], "no puede quedar escrito en ningún sitio")
+
+    def test_local_explicito_sigue_escribiendo(self):
+        p = self._cli(self.ws, "remember", "--provider", "local", "--layer", "project",
+                      "--key", "k", "--body", "x")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(self._escrito()), 1)
