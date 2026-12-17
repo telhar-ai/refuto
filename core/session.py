@@ -567,8 +567,14 @@ def _guard_estado(workspace: Path, runtime: str) -> tuple[list, list, bool]:
 
 def build_brief(workspace: Path, *, runtime: str, role_id: str = "",
                 spec: str = "", task: dict | None = None,
-                pending: list | None = None) -> tuple[str, list, list]:
-    """Compone el informe de sesión. Devuelve (texto, avisos, bloqueos)."""
+                pending: list | None = None,
+                documento_estatico: bool = False) -> tuple[str, list, list]:
+    """Compone el informe de sesión. Devuelve (texto, avisos, bloqueos).
+
+    `documento_estatico`: el texto va a `.harness/CONTEXTO.md`, que se lee semanas después de
+    escribirlo. Lo que caduca (concesiones de privilegio) no se congela ahí: se remite al
+    informe de sesión, que lo filtra al arrancar.
+    """
     from core.binding import read as read_binding
     from core.policy import PoliticaIlegible, Policy
     from core.roles import load as load_roles
@@ -837,44 +843,53 @@ def build_brief(workspace: Path, *, runtime: str, role_id: str = "",
     # Se listan sólo las que APLICAN aquí y ahora. Enumerar las caducadas o las de otro host sería
     # prometer autoridad que no hay, y el informe de sesión es justo donde eso no puede pasar: lo
     # que dice se toma por cierto durante el resto de la sesión.
-    try:
-        from core.grants import cargar
-        from datetime import date
-        import platform as _plat
+    if documento_estatico:
+        # Medido el 2026-12-17 en telhar: CONTEXTO.md del 31-oct seguía anunciando como
+        # «vigentes» 5 concesiones caducadas entre el 04 y el 30-nov. El filtro de abajo es
+        # correcto; lo que caduca es el DOCUMENTO. No se lista nada con fecha de caducidad.
+        L += ["**Concesiones de privilegio.** Son temporales y por eso no se listan en este "
+              "documento, que no se regenera solo: las vigentes para tu sesión aparecen en el "
+              "informe de sesión, filtradas por fecha, anfitrión, rol y runtime al arrancar "
+              "(`refuto status`).", ""]
+    else:
+        try:
+            from core.grants import cargar
+            from datetime import date
+            import platform as _plat
 
-        anfitrion = _plat.node()
-        rol_actual = role_id or ""
-        # Se filtra TAMBIÉN por runtime. Desde el 2026-10-31 una concesión declara en cuáles
-        # vale, y listar aquí una que es de otro sería prometer autoridad que esta sesión no
-        # tiene — el mismo motivo por el que se filtran las caducadas y las de otro host, y el
-        # peor sitio donde hacerlo: lo que diga el informe se toma por cierto el resto de la
-        # sesión.
-        vigentes = [c for c in cargar(policy)
-                    if not c.problemas() and not c.caducada(date.today())
-                    and any(p == "*" or p == anfitrion for p in c.hosts)
-                    and any(p == "*" or p == rol_actual for p in c.roles)
-                    and any(p == "*" or p == runtime for p in c.runtimes)]
-        if vigentes:
-            L += ["**Concesiones de privilegio vigentes para ti en esta máquina.** Levantan una "
-                  "restricción concreta y nada más: fuera de la forma que declaran, la regla "
-                  "general sigue en pie. Si la orden que necesitas no cae en ninguna, el camino "
-                  "es pedirla, no rodearla.", ""]
-            for c in vigentes:
-                cual = "se ejecuta" if c.human_approval == "once-per-grant" \
-                    else "lo confirma una persona cada vez"
-                canal = {("ask",): "levanta la CONSULTA (no el rechazo)",
-                         ("deny",): "levanta el RECHAZO",
-                         }.get(tuple(c.lifts), f"levanta {' y '.join(c.lifts)}")
-                L += [f"- `{c.id}` — {' · '.join(c.commands)} · {canal} · efectos `{c.effects}`"
-                      + (" (verificados: si la orden escribe algo, la concesión NO aplica)"
-                         if c.effects == "read-only" else "")
-                      + f" · {cual} · vigente hasta {c.expires}"
-                      + (f" · {c.evidence}" if c.evidence else "")]
-            L.append("")
-    except Exception:                                                   # noqa: BLE001
-        # El informe NO se cae por no poder leer las concesiones. Omitir una capacidad que existe
-        # cuesta una sesión menos capaz; caerse cuesta la sesión entera.
-        pass
+            anfitrion = _plat.node()
+            rol_actual = role_id or ""
+            # Se filtra TAMBIÉN por runtime. Desde el 2026-10-31 una concesión declara en cuáles
+            # vale, y listar aquí una que es de otro sería prometer autoridad que esta sesión no
+            # tiene — el mismo motivo por el que se filtran las caducadas y las de otro host, y el
+            # peor sitio donde hacerlo: lo que diga el informe se toma por cierto el resto de la
+            # sesión.
+            vigentes = [c for c in cargar(policy)
+                        if not c.problemas() and not c.caducada(date.today())
+                        and any(p == "*" or p == anfitrion for p in c.hosts)
+                        and any(p == "*" or p == rol_actual for p in c.roles)
+                        and any(p == "*" or p == runtime for p in c.runtimes)]
+            if vigentes:
+                L += ["**Concesiones de privilegio vigentes para ti en esta máquina.** Levantan una "
+                      "restricción concreta y nada más: fuera de la forma que declaran, la regla "
+                      "general sigue en pie. Si la orden que necesitas no cae en ninguna, el camino "
+                      "es pedirla, no rodearla.", ""]
+                for c in vigentes:
+                    cual = "se ejecuta" if c.human_approval == "once-per-grant" \
+                        else "lo confirma una persona cada vez"
+                    canal = {("ask",): "levanta la CONSULTA (no el rechazo)",
+                             ("deny",): "levanta el RECHAZO",
+                             }.get(tuple(c.lifts), f"levanta {' y '.join(c.lifts)}")
+                    L += [f"- `{c.id}` — {' · '.join(c.commands)} · {canal} · efectos `{c.effects}`"
+                          + (" (verificados: si la orden escribe algo, la concesión NO aplica)"
+                             if c.effects == "read-only" else "")
+                          + f" · {cual} · vigente hasta {c.expires}"
+                          + (f" · {c.evidence}" if c.evidence else "")]
+                L.append("")
+        except Exception:                                                   # noqa: BLE001
+            # El informe NO se cae por no poder leer las concesiones. Omitir una capacidad que existe
+            # cuesta una sesión menos capaz; caerse cuesta la sesión entera.
+            pass
 
     # Lo que está asignado. Sólo cuando NO se abrió sobre una tarea concreta: si ya hay tarea,
     # repetir la lista entera distrae de la que se va a trabajar.
