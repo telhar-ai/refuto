@@ -896,12 +896,159 @@ def _segmentar(orden: str) -> list:
     return [s for s in fuera if s.strip()]
 
 
+#: Lo que puede cambiar una variable por un camino que este análisis no sigue. Con cualquiera de
+#: ellos en la orden no se propaga NADA: el valor escrito deja de ser el valor en ejecución.
+_CAMBIA_VARIABLES = re.compile(
+    r"(?:^|[\s;&|(`])(?:eval|source|read|declare|typeset|local|readonly|unset|mapfile|"
+    r"readarray|getopts|let|printf\s+-v)(?=[\s;&|)]|$)|(?:^|[;&|\n]\s*)\.\s")
+#: Compuestos del shell: dentro de ellos una asignación ya no es incondicional.
+_COMPUESTOS = {"if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+               "case", "esac", "select", "function", "{", "}", "(", ")", "[[", "]]"}
+#: Variables con semántica propia del shell. `IFS` cambia cómo se parten las palabras.
+_ESPECIALES = {"IFS", "PWD", "OLDPWD", "RANDOM", "SECONDS", "LINENO", "CDPATH", "PS4"}
+#: Un valor se propaga sólo si tiene forma de ruta o de palabra: sin espacios, comillas,
+#: expansión, tilde ni comodines. Lo demás cambia al sustituirse o lo cambia el shell.
+_LITERAL = re.compile(r"^[A-Za-z0-9_./:@%+,=-]+$")
+_ASIG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$", re.DOTALL)
+
+
+def _literal(valor: str) -> str | None:
+    """El valor de una asignación si es un literal propagable; `None` si no lo es."""
+    if len(valor) >= 2 and valor[0] == valor[-1] == "'":
+        v = valor[1:-1]
+    elif len(valor) >= 2 and valor[0] == valor[-1] == '"':
+        v = valor[1:-1]
+        if any(c in v for c in "$`\\"):
+            return None
+    else:
+        v = valor
+    if v.startswith("~") or not _LITERAL.match(v):
+        return None
+    return v
+
+
+def _constantes(orden: str) -> dict:
+    """`{variable: (valor, posición)}` de las asignaciones literales que se pueden propagar.
+
+    Las reglas son las de la solidez, y cada una corresponde a una prueba negativa de
+    `tests/adversarial/test_constantes_literales.py`:
+
+    · UNA sola asignación de esa variable en toda la orden (ni `+=`, ni `for V in`, ni dos);
+    · como sentencia propia (no como prefijo `V=x orden`, que sólo va al entorno de esa orden),
+      a profundidad cero, fuera de tuberías y de compuestos (`if`, `for`, `( … )`, `{ … }`);
+    · incondicional: precedida sólo por el inicio, `;` o un salto de línea —tras `&&` o `||`
+      puede no ejecutarse—;
+    · y nada en la orden que pueda cambiarla por otro camino (`_CAMBIA_VARIABLES`).
+    """
+    import shlex
+
+    # `IFS` no cambia una variable: cambia cómo se parte TODA expansión de la orden.
+    if _CAMBIA_VARIABLES.search(orden) or re.search(r"(?<![\w$])IFS\+?=", orden):
+        return {}
+    texto = orden.replace("\\\n", " ")
+    lx = shlex.shlex(texto.replace("\n", " ; "), posix=False, punctuation_chars=";&|()<>")
+    lx.whitespace_split = True
+    try:
+        toks = list(lx)
+    except ValueError:
+        return {}
+    veces: dict = {}
+    candidatas: dict = {}
+    previo = None               # separador que abre la sentencia actual
+    inicio = True               # ¿el token actual abre una sentencia?
+    compuesto = False
+    profundidad = 0
+    for i, t in enumerate(toks):
+        if t in ("(", "$("):
+            profundidad += 1
+        elif t == ")":
+            profundidad = max(0, profundidad - 1)
+        if t in (";", "&&", "||", "|", "&", ";;", "|&"):
+            previo, inicio = t, True
+            continue
+        if inicio and t in _COMPUESTOS:
+            compuesto = True
+        if inicio and t in ("for", "select") and i + 1 < len(toks):
+            veces[toks[i + 1]] = veces.get(toks[i + 1], 0) + 2      # nunca propagable
+        m = _ASIG.match(t)
+        if m:
+            nombre = m.group(1)
+            veces[nombre] = veces.get(nombre, 0) + (2 if m.group(2) else 1)
+            sig = toks[i + 1] if i + 1 < len(toks) else ";"
+            # Sentencia propia: lo siguiente cierra la sentencia. Si sigue una palabra, es un
+            # prefijo (`V=x orden`) y sólo llega al entorno de esa orden; si sigue `|`, corre en
+            # una subshell. En ninguno de los dos casos fija la variable del shell.
+            sola = sig in (";", "&&", "||")
+            if (inicio and sola and previo in (None, ";") and not compuesto and profundidad == 0
+                    and nombre not in _ESPECIALES):
+                v = _literal(m.group(3))
+                if v is not None:
+                    candidatas[nombre] = v
+        # `export V=x` es la misma asignación: `export` no cierra el inicio de la sentencia.
+        inicio = inicio and t == "export"
+    fuera: dict = {}
+    for nombre, valor in candidatas.items():
+        if veces.get(nombre) != 1:
+            continue
+        pos = re.search(rf"(?<![\w$]){nombre}=", orden)
+        uso = re.search(rf"\${nombre}(?![\w])|\$\{{{nombre}\}}", orden)
+        if pos and uso and uso.start() > pos.start():
+            fuera[nombre] = (valor, pos.start())
+    return fuera
+
+
+def sustituir_constantes(orden: str) -> str:
+    """La orden con `$V`/`${V}` reemplazadas por su literal cuando eso es lo que ejecutará.
+
+    Una asignación literal en la misma orden fija el valor: `D=/tmp/x; echo > $D/f` escribe en
+    `/tmp/x/f`. Sin esto, el destino conservaba `$D`, se declaraba `AMBIGUO` y el guardián
+    preguntaba a una persona —medido sobre un diario real: 3592 de 5613 consultas de
+    `*-sin-resolver` eran de esta forma—. Las reglas que hacen la sustitución sólida están en
+    `_constantes`. Fuera de las comillas simples y sin `\\$`, que el shell tampoco expande.
+    """
+    consts = _constantes(orden)
+    if not consts:
+        return orden
+    fuera, i, simple, doble = [], 0, False, False
+    while i < len(orden):
+        c = orden[i]
+        if c == "\\" and not simple:
+            fuera.append(orden[i:i + 2])
+            i += 2
+            continue
+        if c == "'" and not doble:
+            simple = not simple
+        elif c == '"' and not simple:
+            doble = not doble
+        elif c == "$" and not simple:
+            for nombre, (valor, pos) in consts.items():
+                if i <= pos:
+                    continue
+                for forma in ("${" + nombre + "}", "$" + nombre):
+                    if orden.startswith(forma, i) and (
+                            forma.endswith("}") or not re.match(r"[\w]", orden[i + len(forma):i + len(forma) + 1])):
+                        fuera.append(valor)
+                        i += len(forma)
+                        break
+                else:
+                    continue
+                break
+            else:
+                fuera.append(c)
+                i += 1
+            continue
+        fuera.append(c)
+        i += 1
+    return "".join(fuera)
+
+
 def efectos(orden: str) -> Efectos:
     """`Ê(orden)`: las escrituras que se pueden DEMOSTRAR, y si queda algo sin demostrar.
 
     Sólido en lo que afirma —si dice que escribe en `p`, escribe en `p`— e incompleto por
     construcción: ver el encabezado del módulo.
     """
+    orden = sustituir_constantes(orden)
     total = Efectos()
     for seg in _segmentar(orden):
         total = total | _de_un_segmento(seg)

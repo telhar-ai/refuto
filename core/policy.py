@@ -1855,7 +1855,21 @@ def decide_command(policy: Policy, command: str, workspace: Path | None = None, 
 
     from core import privilegio as PRIV
 
-    segmentos = _segmentos(command) or [" ".join(command.split())]
+    # Los patrones se comparan contra la orden con sus constantes literales ya sustituidas
+    # —`G=git; $G push --force` es `git push --force`, y antes no casaba su rechazo— Y contra
+    # la orden tal cual: gana el más restrictivo de los dos, así que resolver nunca abre lo que
+    # el texto original ya cerraba. Un segmento que sólo existe en la forma original no cuenta
+    # como «programa sin resolver»: su forma resuelta ya se está examinando.
+    from core.effects import sustituir_constantes
+
+    resuelta = sustituir_constantes(command)
+    segmentos = _segmentos(resuelta) or [" ".join(resuelta.split())]
+    solo_originales: set = set()
+    if resuelta != command:
+        for s in _segmentos(command):
+            if s not in segmentos:
+                segmentos.append(s)
+                solo_originales.add(s)
     peor_ask = None
     indeterminados = []
     for cmd in segmentos:
@@ -1874,7 +1888,7 @@ def decide_command(policy: Policy, command: str, workspace: Path | None = None, 
         # Una vez por orden, no por patrón: con 21 rechazos y 8 consultas se recalcularía 29
         # veces lo mismo. Se comparan sólo contra patrones; nunca se ejecutan.
         candidatas = _formas_sin_opciones_globales(cmd)
-        if clas.tipo == PRIV.INDETERMINADO:
+        if clas.tipo == PRIV.INDETERMINADO and cmd not in solo_originales:
             indeterminados.append((cmd, clas.motivo))
         for pattern in policy.command_deny:
             if _patron_de_elevacion(pattern) and clas.tipo == PRIV.BAJA:
