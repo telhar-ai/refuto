@@ -44,5 +44,35 @@ class TestEscalaresDeBloque(unittest.TestCase):
         self.assertEqual(n.body, "el cuerpo")
 
 
+class TestNotaSinLayerNiKey(unittest.TestCase):
+    """Una nota con el frontmatter de otra herramienta (`name/description/type`) no puede
+    tumbar el arranque: antes `Note(**front)` lanzaba TypeError y la sesión no abría."""
+
+    def _espacio(self):
+        tmp = Path(tempfile.mkdtemp())
+        p = tmp / ".harness" / "memory" / "project"
+        p.mkdir(parents=True)
+        return tmp, p
+
+    def test_deriva_layer_del_directorio_y_key_de_name(self):
+        tmp, p = self._espacio()
+        (p / "f.md").write_text("---\nname: mi-nota\ndescription: algo\ntype: project\n---\n\ncuerpo\n",
+                                encoding="utf-8")
+        n = Memory(tmp)._read(p / "f.md")
+        self.assertEqual((n.layer, n.key, n.body), ("project", "mi-nota", "cuerpo"))
+
+    def test_sin_name_usa_el_nombre_del_fichero(self):
+        tmp, p = self._espacio()
+        (p / "suelta.md").write_text("---\ntype: project\n---\n\ncuerpo\n", encoding="utf-8")
+        self.assertEqual(Memory(tmp)._read(p / "suelta.md").key, "suelta")
+
+    def test_search_no_se_cae_y_conserva_las_buenas(self):
+        tmp, p = self._espacio()
+        (p / "ajena.md").write_text("---\nname: ajena\n---\n\nx\n", encoding="utf-8")
+        (p / "buena.md").write_text("---\nlayer: project\nkey: buena\n---\n\ny\n", encoding="utf-8")
+        claves = sorted(n.key for n in Memory(tmp).search(layers=["project"]))
+        self.assertEqual(claves, ["ajena", "buena"])
+
+
 if __name__ == "__main__":
     unittest.main()

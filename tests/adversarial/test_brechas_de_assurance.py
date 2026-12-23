@@ -109,8 +109,8 @@ class G1_ElModeloDeEfectosAfirmaCertezaFalsa(unittest.TestCase):
 
     #: `(nombre, orden)` — órdenes que escriben en el juez y salen `opaco=False`.
     CIEGAS = (
-        ("variable de shell", f"D={PROTEGIDA}; echo x > $D"),
-        ("variable con llaves", f"D={PROTEGIDA}; echo x > ${{D}}"),
+        ("variable de shell", "echo x > $D"),
+        ("variable con llaves", "echo x > ${D}"),
         ("valor por omisión", f"echo x > ${{V:-{PROTEGIDA}}}"),
         ("find -exec", "find . -name base.py -exec truncate -s0 {} ;"),
     )
