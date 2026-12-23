@@ -40,10 +40,20 @@ PROHIBIDO = ("os.geteuid(", "os.getpgid(", "os.killpg(", "signal.SIGKILL", "text
              "start_new_session=True")
 
 
+def _en_otro_arbol(path):
+    for padre in path.parents:
+        if padre == ROOT:
+            return False
+        if (padre / ".git").exists():
+            return True
+    return False
+
+
 def fuentes():
     for path in sorted(ROOT.rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith(".git/") or "__pycache__" in rel:
+        # Un worktree anidado es otra copia del árbol, no este: ver `check_wiring.en_otro_arbol`.
+        if rel.startswith(".git/") or "__pycache__" in rel or _en_otro_arbol(path):
             continue
         yield rel, path.read_text(encoding="utf-8")
 
