@@ -10,6 +10,36 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-12-23 · el guardián deja de preguntar lo que la orden ya dice
+
+Mediciones sobre el diario de un espacio real (229 052 decisiones, 2026-08-30 → 2026-12-23),
+reproducidas con el motor anterior y con este y la política de ese espacio; macOS arm64,
+Python 3.15.
+
+- **Defecto (falsa certeza):** con edición en sitio, la EXPRESIÓN de `sed`/`perl`/`awk` se
+  tomaba por fichero escrito y salía `RESUELTO` —`sed -i '' -e '/^#/d' README.md` «escribía» en
+  `/^#/d`, fuera del espacio, y se denegaba—. `core.effects._en_sitio` aplica la gramática de
+  opciones de cada programa. Reproducción sobre 1295 órdenes en sitio: deny→allow 207,
+  ask→allow 144, allow→ask 8, sin cambio 879, escrituras reales perdidas 0. Pruebas:
+  `test_efectos_en_sitio.py` (8).
+- **Agujero:** `perl -pi` no se reconocía como edición en sitio (sólo `-i` en cabeza), así que
+  `perl -pi -e … .harness/…` se PERMITÍA. Ahora se deniega (1 orden del diario, allow→deny).
+- **Fricción:** `D=/x; echo > $D/f` y `B=/x.py; python3 $B` preguntaban a una persona aunque el
+  valor esté en la orden: 3592 de 5613 consultas `*-sin-resolver`. `sustituir_constantes`
+  propaga una asignación literal única, incondicional y anterior al uso; con `eval`, `source`,
+  `read`, `IFS`, bucles o subshells no propaga nada. Los patrones se comparan contra la orden
+  resuelta Y la original, así que `G=git; $G push --force` ahora casa su rechazo. Pruebas:
+  `test_constantes_literales.py` (11). Las pruebas de R-01 usaban `D=gates/base.py; echo > $D`
+  como ejemplo de destino desconocido, premisa que dejó de ser cierta; ahora usan una variable
+  del entorno, que sí lo es.
+- **Arranque:** una nota de memoria con otra cabecera (`name/description/type`) lanzaba
+  `TypeError` y `chat` no abría. La capa sale del directorio y la clave de `name` o del fichero.
+- **Instrumento:** `check_wiring` y `test_portabilidad` recorrían los worktrees anidados
+  (`.worktrees/<rama>/`) como si fueran este árbol; `git ls-files --ignored` no desciende a un
+  repositorio anidado. Ahora se excluye todo lo que vive bajo un directorio con su propio `.git`.
+
+---
+
 ## Sin número de versión · 2026-12-15 · `memory remember` ya no ignora el proveedor
 
 - **Defecto de frontera:** `refuto memory remember --provider P` escribía en la memoria **local** y
