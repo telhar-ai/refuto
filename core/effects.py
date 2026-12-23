@@ -574,6 +574,155 @@ def _analizar_lexico_inline(programa: str, codigo: str, ef: Efectos) -> None:
         ef.declarar(AMBIGUO, f"«{programa}» ejecuta código con evaluación dinámica o codificación")
 
 
+#: Un token que es redirección y no argumento: `2>/dev/null`, `>`, `&>f`, `<in`. Su destino lo
+#: deriva `_destinos_de_redireccion`; aquí sólo hay que no confundirlo con un fichero.
+_TOKEN_REDIRECCION = re.compile(r"^(\d*|&)?[<>]")
+
+#: Comandos de `sed` que escriben o ejecutan fuera de los ficheros nombrados: `w fichero`,
+#: `W fichero`, el modificador `w` de `s///w f` y `e orden` (GNU). Con cualquiera de ellos el
+#: efecto no se agota en los ficheros, así que afirmar `RESUELTO` sería afirmar de más.
+#: El comando puede ir tras una dirección (`1e date`, `$w f`); tras el delimitador de cierre
+#: de `s///` es un modificador (`s/a/b/w f`, `s/a/b/e`). Un falso positivo aquí sólo cuesta
+#: declarar `NO_RESOLUBLE`, que no pide confirmación: el lado barato es pasarse.
+_SED_ESCRIBE_APARTE = re.compile(r"(?:^|[;{}\n0-9$]|[/|#,][gIpiMme0-9]*)\s*[wWe](?:\s|$)")
+
+
+def _en_sitio(programa: str, segmento: str) -> tuple[list, list, str] | None:
+    """`(ficheros, programas, nota)` de `sed`/`perl`/`awk` con edición en sitio.
+
+    Separa el PROGRAMA (la expresión, `-e X`, `-f F`) de los FICHEROS siguiendo la gramática de
+    opciones de cada uno. Antes se marcaba como escrita toda palabra sin guion —la expresión
+    incluida—, partida además por espacios sin respetar comillas: `sed -i '' -e '/^#/d' f` salía
+    `escrituras={'/^#/d', 'f'}` con `RESUELTO`, y el guardián rechazaba la expresión como ruta
+    absoluta fuera del espacio (medido el 2026-12-23).
+
+    `None` si el segmento no se puede tokenizar (comillas sin cerrar): entonces no se afirma
+    ninguna ruta, porque cualquier corte sería inventado.
+
+    `sed -i` es ambiguo entre BSD (`-i SUFIJO`, obligatorio) y GNU (`-i[SUFIJO]` pegado). Se
+    consume el siguiente token como sufijo sólo cuando tiene forma de sufijo (`''`, `.bak`); si
+    no, se lee como GNU. En el peor caso —BSD con `sed -i 's/a/b/' f`— la orden falla en el
+    shell y lo que se afirmó de más es una escritura que no llega a ocurrir: lado conservador.
+    """
+    import shlex
+
+    # `\` + salto de línea es continuación para el shell: desaparece. `shlex` lo leería como un
+    # salto escapado y fabricaría un token `'\n'` —medido al reproducir el diario: 33 «rutas»
+    # nuevas que eran sólo eso—.
+    try:
+        toks = shlex.split(segmento.replace("\\\n", " "), posix=True)
+    except ValueError:
+        return None
+    toks = _pelar(toks)
+    toks = [t for t in toks[1:] if t.strip() and not _TOKEN_REDIRECCION.match(t)]
+    ficheros, programas, nota = [], [], ""
+    con_programa = False            # ¿el programa llegó por opción (-e/-f)?
+    en_sitio = False
+    i, fin_opciones = 0, False
+    sufijo = re.compile(r"^(?:|[.~_][\w.~-]*)$")
+    while i < len(toks):
+        t = toks[i]
+        sig = toks[i + 1] if i + 1 < len(toks) else None
+        if fin_opciones or not t.startswith("-") or t == "-":
+            ficheros.append(t)
+            i += 1
+            continue
+        if t == "--":
+            fin_opciones = True
+            i += 1
+            continue
+        if programa == "sed":
+            if t.startswith("--"):
+                nombre, igual, valor = t.partition("=")
+                if nombre == "--in-place":
+                    en_sitio = True
+                elif nombre in ("--expression", "--file"):
+                    con_programa = True
+                    programas.append((valor if igual else sig) or "")
+                    i += 1 if igual else 2
+                    continue
+                elif nombre == "--line-length" and not igual:
+                    i += 2
+                    continue
+                i += 1
+                continue
+            j = 1
+            while j < len(t):
+                c = t[j]
+                if c == "i":
+                    en_sitio = True
+                    if j == len(t) - 1 and sig is not None and sufijo.match(sig):
+                        i += 1                      # BSD: el sufijo es el token siguiente
+                    break                           # GNU: lo que queda es el sufijo
+                if c in "ef":
+                    con_programa = True
+                    if j < len(t) - 1:
+                        programas.append(t[j + 1:])
+                    else:
+                        programas.append(sig or "")
+                        i += 1
+                    break
+                if c == "l":
+                    if j == len(t) - 1:
+                        i += 1
+                    break
+                j += 1
+            i += 1
+            continue
+        if programa == "perl":
+            j = 1
+            while j < len(t):
+                c = t[j]
+                if c == "i":
+                    en_sitio = True
+                    break                           # el sufijo de perl va siempre pegado
+                if c in "eE":
+                    con_programa = True
+                    if j < len(t) - 1:
+                        programas.append(t[j + 1:])
+                    else:
+                        programas.append(sig or "")
+                        i += 1
+                    break
+                if c in "0lIMmxFCdD":
+                    if c in "IMm" and j == len(t) - 1:
+                        i += 1                      # -I dir / -M mod con valor separado
+                    break                           # el resto del grupo es su argumento
+                j += 1
+            i += 1
+            continue
+        # awk (gawk): `-i inplace` es la edición en sitio; `-f`, `-v`, `-F`, `-e` toman valor.
+        nombre, igual, valor = t.partition("=")
+        if nombre in ("-i", "--include"):
+            lib = valor if igual else (sig or "")
+            en_sitio = en_sitio or lib in ("inplace", "inplace.awk")
+            i += 1 if igual else 2
+            continue
+        if nombre in ("-f", "--file", "-e", "--source"):
+            con_programa = True
+            programas.append(valor if igual else (sig or ""))
+            i += 1 if igual else 2
+            continue
+        if nombre in ("-v", "--assign", "-F", "--field-separator") and not igual:
+            i += 2
+            continue
+        if len(t) > 2 and t[1] in "vFfie" and not t.startswith("--"):
+            if t[1] in "fe":
+                con_programa = True
+                programas.append(t[2:])
+            i += 1
+            continue
+        i += 1
+    if not en_sitio:
+        return [], programas + ficheros, "sin edición en sitio"
+    if not con_programa and ficheros:
+        programas.append(ficheros.pop(0))
+    if programa == "awk":
+        ficheros = [f for f in ficheros if not _ASIGNACION.match(f)]   # `var=valor` no es fichero
+    ficheros = [f for f in ficheros if f and f != "-"]
+    return ficheros, programas, nota
+
+
 def _derivar_segmento(segmento: str) -> Efectos:
     """La derivación cruda, antes de comprobar si lo derivado es de fiar."""
     ef = Efectos()
@@ -606,6 +755,32 @@ def _derivar_segmento(segmento: str) -> Efectos:
         return ef
 
     # 4 · Programas con efecto derivable de sus argumentos.
+    if programa in _ESCRITORES and _ESCRITORES[programa][0] == "en_sitio_opaco" \
+            and any(t == _ESCRITORES[programa][1] or t.startswith(_ESCRITORES[programa][1])
+                    or (programa == "perl" and re.match(r"^-[a-zA-Z]*i", t))
+                    or (programa == "sed" and (t.startswith("--in-place")
+                                               or re.match(r"^-[a-zA-Z]*i", t)))
+                    for t in resto):
+        partes = _en_sitio(programa, segmento)
+        if partes is None:
+            ef.declarar(NO_RESOLUBLE,
+                        f"«{programa}» con edición en sitio y comillas sin cerrar: no se puede "
+                        f"separar su programa de sus ficheros sin inventar el corte")
+            return ef
+        ficheros, programas, _ = partes
+        ef.escrituras.update(ficheros)
+        if programa == "sed" and not any(_SED_ESCRIBE_APARTE.search(p) for p in programas):
+            ef.declarar(RESUELTO, "")
+        elif programa == "sed":
+            ef.declarar(NO_RESOLUBLE,
+                        "el programa de «sed» usa `w`/`W`/`e`: escribe o ejecuta fuera de los "
+                        "ficheros que edita, y eso no se deriva de sus argumentos")
+        else:
+            ef.declarar(NO_RESOLUBLE,
+                        f"«{programa}» edita en sitio sus ficheros, pero su programa es código "
+                        f"de propósito general y puede escribir por otros caminos")
+        return ef
+
     if programa in _ESCRITORES:
         clase, bandera = _ESCRITORES[programa]
         rutas = _rutas(resto)
