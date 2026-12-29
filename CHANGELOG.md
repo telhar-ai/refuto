@@ -10,6 +10,14 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-12-29 · el gancho de Claude Code cierra ante un fallo
+
+- **Agujero:** si el gancho preventivo salía con un código distinto de 0 o 2, o agotaba sus 30 s, Claude Code
+  **ejecutaba la orden**. Medido con órdenes reales en Claude Code 2.1.358 (macOS arm64): código 1 → se ejecuta; plazo
+  agotado → se ejecuta; con `"onFailure": "block"`, las dos se bloquean y un gancho correcto sigue dejando pasar. Código 1
+  con `onFailure` también se bloquea en 2.1.316. `wire_claude` y `wire_claude_repos` lo escriben, y una instalación sin él
+  deja de contar como `already`. Los demás runtimes no se midieron (`NOT_RUN`).
+
 ## Sin número de versión · 2026-12-23 · el guardián deja de preguntar lo que la orden ya dice
 
 Mediciones sobre el diario de un espacio real (229 052 decisiones, 2026-08-30 → 2026-12-23),
