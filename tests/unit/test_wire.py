@@ -272,3 +272,39 @@ class TestElAvisoDeRootNoDependeDeNadie(unittest.TestCase):
             self.assertIn(ajeno, ses)
             self.assertIn(ROOT_WARN_CMD, ses)
             self.assertEqual(2, len(ses))
+
+
+class TestElGanchoCierraAnteUnFallo(unittest.TestCase):
+    """Medido el 2026-12-29 con Claude Code 2.1.358: si el gancho sale con código 1 o agota su tiempo, la orden SE
+    EJECUTA. Con `onFailure: "block"` se bloquea (2.1.316 y 2.1.358). El guardián no puede aprobar por caerse."""
+
+    @staticmethod
+    def _preventivos(raiz):
+        doc = json.loads((raiz / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+        return doc, [h for e in doc["hooks"]["PreToolUse"] for h in e["hooks"] if "guard" in h["command"]]
+
+    def _comprueba(self, engancha, raiz):
+        engancha()
+        doc, hs = self._preventivos(raiz)
+        self.assertEqual(["block"], [h.get("onFailure") for h in hs])
+        for e in doc["hooks"].get("PostToolUse", []):                  # el posterior sólo registra: no debe bloquear
+            self.assertTrue(all("onFailure" not in h for h in e["hooks"]))
+        # Una instalación anterior, igual en todo salvo en esto, NO está al día.
+        for e in doc["hooks"]["PreToolUse"]:
+            for h in e["hooks"]:
+                h.pop("onFailure", None)
+        (raiz / ".claude" / "settings.local.json").write_text(json.dumps(doc), encoding="utf-8")
+        engancha()
+        self.assertEqual(["block"], [h.get("onFailure") for h in self._preventivos(raiz)[1]])
+
+    def test_en_el_espacio(self):
+        from core.wire import wire_claude
+        with Workspace("wire-cierra") as ws:
+            self._comprueba(lambda: wire_claude(ws.root, harness_root=HARNESS), ws.root)
+            self.assertEqual("already", wire_claude(ws.root, harness_root=HARNESS)[-1].action)
+
+    def test_en_cada_repositorio(self):
+        from core.wire import wire_claude_repos
+        with Workspace("wire-cierra-repos") as ws:
+            ws.json("uno/.claude/settings.local.json", {"permissions": {"allow": []}})
+            self._comprueba(lambda: wire_claude_repos(ws.root, harness_root=HARNESS), ws.root / "uno")

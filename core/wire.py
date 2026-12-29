@@ -141,6 +141,11 @@ def _uses_launcher(entry: dict) -> bool:
     return GUARD_LAUNCHER in str(entry.get("command", ""))
 
 
+def _cierra_ante_fallo(entry: dict) -> bool:
+    """¿Claude Code BLOQUEA si este gancho se cae o agota su tiempo? Por omisión deja pasar la orden."""
+    return entry.get("onFailure") == "block"
+
+
 def _matcher_al_dia(entry: dict) -> bool:
     """¿Este gancho cubre las herramientas que hoy hay que cubrir?
 
@@ -377,7 +382,7 @@ def _enganchar_en(repo: Path, workspace: Path, *, dry_run: bool) -> list:
     # dejaría de reconocerse al reengancharse desde el otro sistema.
     ya = [h for e in pre for h in e.get("hooks", [])
           if guard in str(h.get("command", "")).replace("\\", "/")]
-    if ya:
+    if ya and all(_cierra_ante_fallo(h) for h in ya):
         return [WireResult(str(path), "already")]
     accion = "upgraded" if any(_is_guard_hook(h) for e in pre for h in e.get("hooks", [])) \
         else "wired"
@@ -385,7 +390,7 @@ def _enganchar_en(repo: Path, workspace: Path, *, dry_run: bool) -> list:
         e["hooks"] = [h for h in e.get("hooks", []) if not _is_guard_hook(h)]
     pre[:] = [e for e in pre if e.get("hooks")]
     pre.append({"matcher": CLAUDE_MATCHER,
-                "hooks": [{"type": "command", "command": command, "timeout": 30}],
+                "hooks": [{"type": "command", "command": command, "timeout": 30, "onFailure": "block"}],
                 "_generado": f"{MARK}: guardián del espacio que contiene este repositorio."})
     if dry_run:
         return [WireResult(str(path), f"{accion} (en seco)")]
@@ -424,7 +429,7 @@ def wire_claude(workspace: Path, *, harness_root: Path, dry_run: bool = False) -
     ses_previos = [e for e in ses if _es_aviso_de_sesion(e)]
     ses_al_dia = (len(ses_previos) == 1
                   and [h.get("command") for h in ses_previos[0].get("hooks", [])] == [ROOT_WARN_CMD])
-    if (previos and all(_uses_launcher(h) and _matcher_al_dia(e) for e, h in previos)
+    if (previos and all(_uses_launcher(h) and _matcher_al_dia(e) and _cierra_ante_fallo(h) for e, h in previos)
             and ses_al_dia and post_al_dia):
         # `out` entero, no sólo esta línea. El gancho puede estar `already` y el LANZADOR
         # haberse reapuntado en la misma llamada: medido el 2026-10-04 cableando ocho espacios
@@ -443,7 +448,7 @@ def wire_claude(workspace: Path, *, harness_root: Path, dry_run: bool = False) -
 
     pre.append({
         "matcher": CLAUDE_MATCHER,
-        "hooks": [{"type": "command", "command": command, "timeout": 30}],
+        "hooks": [{"type": "command", "command": command, "timeout": 30, "onFailure": "block"}],
         "_generado": f"{MARK}: control preventivo de refuto en la sesión de Claude Code.",
     })
     # El gancho POSTERIOR no decide nada: registra cómo acabó lo que el preventivo dejó pasar.
