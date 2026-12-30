@@ -10,6 +10,12 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-12-30 · un informe de Trivy sin nada que analizar es válido
+
+- **Defecto:** Trivy omite `Results` cuando el espacio no tiene dependencias. `G-SECURITY` lo tomaba por informe roto y
+  salía `NOT_EXECUTABLE`. Ahora lo acepta y dice «informe sin resultados»; `Results: null` sigue sin valer.
+- **CI:** el espacio de ejemplo instala el guardián de Kiro antes de verificar. Sin él, `G-POLICY` estaba en rojo.
+
 ## Sin número de versión · 2026-12-30 · una orden dentro de un bloque es la misma orden
 
 - **Agujero:** `for`, `while`, `if`, `case`, `( )`, `{ }`, `!` y las funciones atravesaban todas las reglas de orden:

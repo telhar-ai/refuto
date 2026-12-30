@@ -124,7 +124,8 @@ def run(ctx) -> Result:
                                                 f"{v.get('PkgName')}"))
                     else:
                         high += 1
-            observations.append(f"trivy: {crit} críticas · {high} altas")
+            observations.append(f"trivy: {crit} críticas · {high} altas"
+                                + ("" if "Results" in (out["data"] or {}) else " · informe sin resultados"))
         else:
             inejecutables.append("trivy")
             observations.append(
@@ -284,9 +285,12 @@ def _valid_tool_report(tool: str, data) -> bool:
             and all(isinstance(a, dict) and all(string(a.get(k)) for k in ("id", "name", "type"))
                     and isinstance(a.get("version"), str) for a in data["artifacts"]))
     if tool == "trivy":
+        # Trivy OMITE `Results` cuando no había nada que analizar (0.69.3 y 0.74.0): no es un
+        # informe roto. `null` u otro tipo sí lo es; una base caída sale con código distinto de 0.
+        results = data.get("Results", [])
         return (type(data.get("SchemaVersion")) is int and data["SchemaVersion"] == 2
             and string(data.get("ArtifactName")) and string(data.get("ArtifactType"))
-            and isinstance(data.get("Results"), list)
+            and isinstance(results, list)
             and all(isinstance(r, dict) and string(r.get("Target"))
                 and isinstance(r.get("Vulnerabilities", []), (list, type(None)))
                 # Los secretos de Trivy se convierten en hallazgos (run): cada uno necesita
@@ -297,5 +301,5 @@ def _valid_tool_report(tool: str, data) -> bool:
                         for x in (r.get("Secrets") or []))
                 and all(isinstance(v, dict) and all(string(v.get(k)) for k in ("VulnerabilityID", "PkgName", "Severity"))
                     and v["Severity"] in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
-                    for v in (r.get("Vulnerabilities") or [])) for r in data["Results"]))
+                    for v in (r.get("Vulnerabilities") or [])) for r in results))
     return False
