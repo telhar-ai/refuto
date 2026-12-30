@@ -10,6 +10,16 @@ histórica no las conservó, se dice.
 
 ---
 
+## Sin número de versión · 2026-12-30 · una orden dentro de un bloque es la misma orden
+
+- **Agujero:** `for`, `while`, `if`, `case`, `( )`, `{ }`, `!` y las funciones atravesaban todas las reglas de orden:
+  `for i in 1; do git push --force; done` salía ALLOW y `git push --force`, DENY. `_segmentos` y `core.effects` miran
+  ahora la orden sin la sintaxis de bloque que la rodea.
+- **Defecto:** las rutas relativas de una orden se resolvían desde la raíz del espacio y no desde la carpeta de la
+  sesión. Desde `ai/repo`, `echo x > evidence/a` se rechazaba y `echo x > ../../contracts/schemas/a.json` pasaba.
+- **Coste:** sobre 335 órdenes reales con bloques, elegidas al azar, frenadas 29,6 % → 30,4 %.
+- **Sigue abierto:** un guion escrito a fichero, `python3 -c`, `eval`, `$( )` anidados y `cd` dentro de la propia orden.
+
 ## Sin número de versión · 2026-12-29 · el gancho de Claude Code cierra ante un fallo
 
 - **Agujero:** si el gancho preventivo salía con un código distinto de 0 o 2, o agotaba sus 30 s, Claude Code

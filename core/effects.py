@@ -872,7 +872,7 @@ def _segmentar(orden: str) -> list:
     Se reutiliza el partidor de `core.policy`, que ya respeta comillas — duplicarlo sería
     tener dos analizadores que divergen, que es el defecto que `core.policy` documenta.
     """
-    from core.policy import _partir, _sin_cuerpos_citados, _sin_literales
+    from core.policy import _partir, _sin_bloque, _sin_cuerpos_citados, _sin_literales
 
     # El cuerpo de un documento aquí citado no se ejecuta, así que tampoco escribe. Sin esto, la
     # prosa `redirige con > /etc/passwd` dentro de un `<<'EOF'` se derivaba como una escritura
@@ -887,6 +887,8 @@ def _segmentar(orden: str) -> list:
     # Lo que va dentro de `$( … )` y de comillas invertidas también se ejecuta.
     for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", _sin_literales(orden)):
         fuera += _partir(a) + _partir(b)
+    # `do cp a b`, `(cp a b)`: el programa es `cp`, no `do`.
+    fuera += [d for x in fuera if (d := _sin_bloque(x)) != x.strip()]
     # `sh -c "…"`: la orden real va dentro.
     for seg in list(fuera):
         t = seg.split()
