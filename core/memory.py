@@ -174,9 +174,18 @@ class Memory:
             except json.JSONDecodeError:
                 front[k] = v
             i += 1
+        # Una nota escrita por otra herramienta (`name/description/type`, el formato de la
+        # memoria de Claude Code) no trae `layer` ni `key`, y `Note(**front)` lanzaba
+        # TypeError: una sola nota ajena impedía abrir la sesión. La capa es el directorio
+        # que la contiene; la clave, `name` o el nombre del fichero.
+        front.setdefault("layer", path.parent.name)
+        front.setdefault("key", front.get("name") or path.stem)
         known = {f for f in Note.__dataclass_fields__}          # noqa: SLF001
-        return Note(**{k: v for k, v in front.items() if k in known},
-                    **{"body": text[end + 4:].strip()})
+        front = {k: v for k, v in front.items() if k in known and k != "body"}
+        try:
+            return Note(**front, body=text[end + 4:].strip())
+        except TypeError:
+            return None
 
     def search(self, query: str = "", *, layers: list | None = None,
                include_superseded: bool = False) -> list:

@@ -1683,6 +1683,32 @@ def _ordenes_internas(seg: str) -> list:
     return salida
 
 
+#: Lo que el shell admite DELANTE de una orden sin ser la orden: palabras de control, aperturas
+#: de grupo, cabeceras de función y patrones de `case`.
+_APERTURA = re.compile(
+    r"^(?:(?:do|then|else|elif|if|while|until|time|!|\{|coproc)(?=\s)"
+    r"|\("
+    r"|(?:function\s+)?[\w.:-]+\s*\(\s*\)\s*(?=[{(])"
+    r"|function\s+[\w.:-]+\s*(?=[{(])"
+    r"|case\s+\S+\s+in\s+(?=\S)"
+    r"|[^\s()]+\)(?=\s))\s*")
+
+
+def _sin_bloque(seg: str) -> str:
+    """El segmento sin la sintaxis de bloque que lo rodea; el mismo texto si no hay ninguna.
+
+    `_partir` corta `for i in 1; do glab mr merge $i; done` en `do glab mr merge $i`, y un patrón
+    `glab mr:*` compara por el principio: `for`, `if`, `while`, `( )`, `{ }`, `!`, `case` y las
+    funciones atravesaban todas las reglas, incluidas las de rechazo (medido el 2026-12-30).
+    """
+    seg = seg.strip()
+    while (m := _APERTURA.match(seg)):
+        seg = seg[m.end():]
+    while seg.endswith(")") and seg.count(")") > seg.count("("):
+        seg = seg[:-1].rstrip()
+    return seg
+
+
 def _segmentos(command: str) -> list:
     """Cada orden que esta cadena va a ejecutar, no sólo la primera.
 
@@ -1740,6 +1766,7 @@ def _segmentos(command: str) -> list:
             continue
         vistos.add(seg)
         out.append(seg)
+        cola.append(_sin_bloque(seg))
         tokens = seg.split()
         # Se pela envoltorio a envoltorio, y se mira DESPUÉS DE CADA CAPA. Pelarlos todos de
         # golpe y mirar sólo el fondo perdía la capa intermedia: de `xargs sudo rm` salía `rm`,
@@ -1762,13 +1789,16 @@ def _segmentos(command: str) -> list:
 
 
 def decide_command(policy: Policy, command: str, workspace: Path | None = None, *,
-                   runtime: str = "") -> Decision:
+                   runtime: str = "", cwd: str = "") -> Decision:
     """Decide si una orden de consola se ejecuta, se pregunta o se rechaza.
 
     `runtime` llega por parámetro y no por el entorno, al contrario que el rol: el guardián ya
     lo recibe en `--runtime` y es el dato con el que serializa la respuesta, así que leerlo otra
     vez de una variable permitiría que la decisión y su traducción hablaran de runtimes
     distintos. Vacío significa «no se dijo», y una concesión que no nombre `"*"` no lo cubre.
+
+    `cwd` es la carpeta donde se ejecuta la orden. Sus rutas relativas cuelgan de ahí y no de la
+    raíz del espacio; vacío significa que coinciden.
 
     Dos comprobaciones, y la primera es la que faltaba
     ---------------------------------------------------
@@ -1791,6 +1821,11 @@ def decide_command(policy: Policy, command: str, workspace: Path | None = None, 
 
     ws = workspace or Path.cwd()
     ef = efectos(command)
+    if cwd and Path(cwd).resolve() != ws.resolve():
+        def _desde_cwd(rutas):
+            return {r if r.startswith(("/", "~")) else os.path.normpath(os.path.join(cwd, r))
+                    for r in rutas}
+        ef.escrituras, ef.lecturas = _desde_cwd(ef.escrituras), _desde_cwd(ef.lecturas)
     for destino in sorted(ef.escrituras):
         d = decide_write(policy, ws, destino)
         if d.outcome == DENY:
@@ -1855,7 +1890,21 @@ def decide_command(policy: Policy, command: str, workspace: Path | None = None, 
 
     from core import privilegio as PRIV
 
-    segmentos = _segmentos(command) or [" ".join(command.split())]
+    # Los patrones se comparan contra la orden con sus constantes literales ya sustituidas
+    # —`G=git; $G push --force` es `git push --force`, y antes no casaba su rechazo— Y contra
+    # la orden tal cual: gana el más restrictivo de los dos, así que resolver nunca abre lo que
+    # el texto original ya cerraba. Un segmento que sólo existe en la forma original no cuenta
+    # como «programa sin resolver»: su forma resuelta ya se está examinando.
+    from core.effects import sustituir_constantes
+
+    resuelta = sustituir_constantes(command)
+    segmentos = _segmentos(resuelta) or [" ".join(resuelta.split())]
+    solo_originales: set = set()
+    if resuelta != command:
+        for s in _segmentos(command):
+            if s not in segmentos:
+                segmentos.append(s)
+                solo_originales.add(s)
     peor_ask = None
     indeterminados = []
     for cmd in segmentos:
@@ -1874,7 +1923,7 @@ def decide_command(policy: Policy, command: str, workspace: Path | None = None, 
         # Una vez por orden, no por patrón: con 21 rechazos y 8 consultas se recalcularía 29
         # veces lo mismo. Se comparan sólo contra patrones; nunca se ejecutan.
         candidatas = _formas_sin_opciones_globales(cmd)
-        if clas.tipo == PRIV.INDETERMINADO:
+        if clas.tipo == PRIV.INDETERMINADO and cmd not in solo_originales:
             indeterminados.append((cmd, clas.motivo))
         for pattern in policy.command_deny:
             if _patron_de_elevacion(pattern) and clas.tipo == PRIV.BAJA:

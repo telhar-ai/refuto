@@ -36,6 +36,25 @@ ENTRYPOINTS = {
 }
 
 
+def en_otro_arbol(path: Path, raiz: Path | None = None) -> bool:
+    """¿`path` vive bajo un directorio con su propio `.git`, es decir, en OTRO árbol de trabajo?
+
+    Un worktree o un clon anidado (`.worktrees/<rama>/`) es otra copia del repositorio, no este.
+    `git ls-files --others --ignored` no desciende a un repositorio anidado —lo devuelve como
+    directorio, `.worktrees/x/`, y no como sus ficheros—, así que el filtro por ignorados de
+    `check_modules` nunca lo casaba. Medido el 2026-12-23: con dos worktrees abiertos, este
+    control listaba los módulos de las DOS copias como desconectados y `test_portabilidad`
+    marcaba primitivas POSIX «sueltas» en ficheros que no son del árbol examinado.
+    """
+    raiz = raiz or ROOT
+    for padre in path.parents:
+        if padre == raiz:
+            return False
+        if (padre / ".git").exists():
+            return True
+    return False
+
+
 def imported_by(module: str) -> list:
     """Quién importa este módulo, buscando en el árbol."""
     name = module.replace("/", ".").removesuffix(".py")
@@ -47,7 +66,7 @@ def imported_by(module: str) -> list:
         # verificador declaraba desconectado el arbol entero — 81 falsos positivos que,
         # por ser tantos, se aprenden a ignorar.
         rel = path.relative_to(ROOT).as_posix()
-        if rel == module or ".git" in rel or "__pycache__" in rel:
+        if rel == module or ".git" in rel or "__pycache__" in rel or en_otro_arbol(path):
             continue
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -106,7 +125,7 @@ def check_modules() -> list:
         rel = path.relative_to(ROOT).as_posix()
         if ".git" in rel or "__pycache__" in rel or rel.startswith("tests/"):
             continue
-        if rel in ignorados:          # git lo ignora: no es un módulo del producto
+        if rel in ignorados or en_otro_arbol(path):   # ignorado u otra copia del árbol
             continue
         if rel in ENTRYPOINTS or rel.endswith("__init__.py"):
             continue

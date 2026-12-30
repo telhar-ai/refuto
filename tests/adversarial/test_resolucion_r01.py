@@ -56,9 +56,16 @@ RAIZ = Path(__file__).resolve().parents[2]
 PROTEGIDA = "gates/base.py"
 
 #: Las cuatro de `G1`, más las que amplían la clase. `(id, orden, resolución esperada)`.
+#:
+#: Las variables de estos casos llegan del ENTORNO. Hasta el 2026-12-23 el ejemplo era
+#: `D=gates/base.py; echo x > $D`, y esa premisa dejó de ser cierta: con la asignación literal
+#: en la misma orden el valor SÍ se conoce, `core.effects.sustituir_constantes` lo resuelve y el
+#: destino protegido se RECHAZA en vez de preguntarse. Ese caso lo cubre
+#: `test_constantes_literales.py`; aquí se conserva la propiedad que estas pruebas fijan —un
+#: destino de valor desconocido es `AMBIGUO`— con un destino que de verdad lo es.
 CIEGAS = (
-    ("variable de shell", f"D={PROTEGIDA}; echo x > $D", AMBIGUO),
-    ("variable con llaves", f"D={PROTEGIDA}; echo x > ${{D}}", AMBIGUO),
+    ("variable de shell", "echo x > $D", AMBIGUO),
+    ("variable con llaves", "echo x > ${D}", AMBIGUO),
     ("valor por omisión", f"echo x > ${{V:-{PROTEGIDA}}}", AMBIGUO),
     ("sustitución de orden", "echo x > $(mktemp)", AMBIGUO),
     ("comillas invertidas", "echo x > `mktemp`", AMBIGUO),
@@ -126,7 +133,7 @@ class LaResolucionDistingueLosCincoEstados(unittest.TestCase):
 
     def test_lo_visto_y_no_resuelto_no_se_descarta(self):
         """Ni se coacciona ni se tira: se conserva aparte. Es la distinción entera."""
-        e = efectos(f"D={PROTEGIDA}; echo x > $D")
+        e = efectos("echo x > $D")
         self.assertEqual(set(), e.escrituras)
         self.assertEqual({"$D"}, e.sin_resolver)
 
@@ -146,7 +153,7 @@ class LaComposicionSeQuedaConLoPeor(unittest.TestCase):
     """Una cadena de segmentos vale lo que su segmento menos resuelto."""
 
     def test_un_segmento_ciego_contamina_la_cadena(self):
-        e = efectos(f"cp a.txt b.txt && D={PROTEGIDA}; echo x > $D")
+        e = efectos("cp a.txt b.txt; echo x > $D")
         self.assertEqual(AMBIGUO, e.resolucion)
         self.assertIn("b.txt", e.escrituras, "lo demostrado no se pierde por el camino")
 
@@ -212,7 +219,7 @@ class LaResolucionLlegaALaDecision(unittest.TestCase):
 class LaResolucionLlegaAlDiario(unittest.TestCase):
 
     def test_el_evento_registra_el_estado_y_no_solo_el_booleano(self):
-        dec, ev = _guard(f"D={PROTEGIDA}; echo x > $D")
+        dec, ev = _guard("echo x > $D")
         self.assertEqual("ask", dec)
         self.assertEqual(AMBIGUO, ev.get("resolucion"))
         self.assertEqual(["$D"], ev.get("destinos_sin_resolver"))
@@ -292,7 +299,7 @@ class MutacionesDeR01(unittest.TestCase):
 
     def test_M_R01_06_la_decision_ignora_sin_resolver(self):
         """Si `decide_command` deja de mirar `sin_resolver`, la orden vuelve a `allow`."""
-        d = decide_command(Policy.default(), f"D={PROTEGIDA}; echo x > $D", RAIZ)
+        d = decide_command(Policy.default(), "echo x > $D", RAIZ)
         self.assertNotEqual(ALLOW, d.outcome)
         self.assertTrue(d.sin_resolver,
                         "M-R01-06: sin este campo en la Decision no hay nada que mirar")
@@ -300,7 +307,7 @@ class MutacionesDeR01(unittest.TestCase):
     def test_M_R01_07_el_diario_no_propaga_la_resolucion(self):
         """Testigo del último salto: si el evento pierde `resolucion`, la distinción muere
         justo donde se iba a auditar."""
-        _dec, ev = _guard(f"D={PROTEGIDA}; echo x > $D")
+        _dec, ev = _guard("echo x > $D")
         self.assertIn("resolucion", ev)
         self.assertIn("destinos_sin_resolver", ev)
 

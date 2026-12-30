@@ -89,7 +89,7 @@ def _block(workspace: Path, *, use_import: bool, body: str) -> str:
 def build_context(workspace: Path, *, spec: str = "") -> str:
     """El documento único. Es el mismo que `refuto chat` inyecta como prompt de sistema."""
     from core.session import build_brief
-    brief, _, _ = build_brief(workspace, runtime="claude", spec=spec)
+    brief, _, _ = build_brief(workspace, runtime="claude", spec=spec, documento_estatico=True)
     return brief.replace("# Sesión gobernada por refuto",
                          "# Este espacio está gobernado por un harness")
 

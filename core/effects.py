@@ -574,6 +574,155 @@ def _analizar_lexico_inline(programa: str, codigo: str, ef: Efectos) -> None:
         ef.declarar(AMBIGUO, f"«{programa}» ejecuta código con evaluación dinámica o codificación")
 
 
+#: Un token que es redirección y no argumento: `2>/dev/null`, `>`, `&>f`, `<in`. Su destino lo
+#: deriva `_destinos_de_redireccion`; aquí sólo hay que no confundirlo con un fichero.
+_TOKEN_REDIRECCION = re.compile(r"^(\d*|&)?[<>]")
+
+#: Comandos de `sed` que escriben o ejecutan fuera de los ficheros nombrados: `w fichero`,
+#: `W fichero`, el modificador `w` de `s///w f` y `e orden` (GNU). Con cualquiera de ellos el
+#: efecto no se agota en los ficheros, así que afirmar `RESUELTO` sería afirmar de más.
+#: El comando puede ir tras una dirección (`1e date`, `$w f`); tras el delimitador de cierre
+#: de `s///` es un modificador (`s/a/b/w f`, `s/a/b/e`). Un falso positivo aquí sólo cuesta
+#: declarar `NO_RESOLUBLE`, que no pide confirmación: el lado barato es pasarse.
+_SED_ESCRIBE_APARTE = re.compile(r"(?:^|[;{}\n0-9$]|[/|#,][gIpiMme0-9]*)\s*[wWe](?:\s|$)")
+
+
+def _en_sitio(programa: str, segmento: str) -> tuple[list, list, str] | None:
+    """`(ficheros, programas, nota)` de `sed`/`perl`/`awk` con edición en sitio.
+
+    Separa el PROGRAMA (la expresión, `-e X`, `-f F`) de los FICHEROS siguiendo la gramática de
+    opciones de cada uno. Antes se marcaba como escrita toda palabra sin guion —la expresión
+    incluida—, partida además por espacios sin respetar comillas: `sed -i '' -e '/^#/d' f` salía
+    `escrituras={'/^#/d', 'f'}` con `RESUELTO`, y el guardián rechazaba la expresión como ruta
+    absoluta fuera del espacio (medido el 2026-12-23).
+
+    `None` si el segmento no se puede tokenizar (comillas sin cerrar): entonces no se afirma
+    ninguna ruta, porque cualquier corte sería inventado.
+
+    `sed -i` es ambiguo entre BSD (`-i SUFIJO`, obligatorio) y GNU (`-i[SUFIJO]` pegado). Se
+    consume el siguiente token como sufijo sólo cuando tiene forma de sufijo (`''`, `.bak`); si
+    no, se lee como GNU. En el peor caso —BSD con `sed -i 's/a/b/' f`— la orden falla en el
+    shell y lo que se afirmó de más es una escritura que no llega a ocurrir: lado conservador.
+    """
+    import shlex
+
+    # `\` + salto de línea es continuación para el shell: desaparece. `shlex` lo leería como un
+    # salto escapado y fabricaría un token `'\n'` —medido al reproducir el diario: 33 «rutas»
+    # nuevas que eran sólo eso—.
+    try:
+        toks = shlex.split(segmento.replace("\\\n", " "), posix=True)
+    except ValueError:
+        return None
+    toks = _pelar(toks)
+    toks = [t for t in toks[1:] if t.strip() and not _TOKEN_REDIRECCION.match(t)]
+    ficheros, programas, nota = [], [], ""
+    con_programa = False            # ¿el programa llegó por opción (-e/-f)?
+    en_sitio = False
+    i, fin_opciones = 0, False
+    sufijo = re.compile(r"^(?:|[.~_][\w.~-]*)$")
+    while i < len(toks):
+        t = toks[i]
+        sig = toks[i + 1] if i + 1 < len(toks) else None
+        if fin_opciones or not t.startswith("-") or t == "-":
+            ficheros.append(t)
+            i += 1
+            continue
+        if t == "--":
+            fin_opciones = True
+            i += 1
+            continue
+        if programa == "sed":
+            if t.startswith("--"):
+                nombre, igual, valor = t.partition("=")
+                if nombre == "--in-place":
+                    en_sitio = True
+                elif nombre in ("--expression", "--file"):
+                    con_programa = True
+                    programas.append((valor if igual else sig) or "")
+                    i += 1 if igual else 2
+                    continue
+                elif nombre == "--line-length" and not igual:
+                    i += 2
+                    continue
+                i += 1
+                continue
+            j = 1
+            while j < len(t):
+                c = t[j]
+                if c == "i":
+                    en_sitio = True
+                    if j == len(t) - 1 and sig is not None and sufijo.match(sig):
+                        i += 1                      # BSD: el sufijo es el token siguiente
+                    break                           # GNU: lo que queda es el sufijo
+                if c in "ef":
+                    con_programa = True
+                    if j < len(t) - 1:
+                        programas.append(t[j + 1:])
+                    else:
+                        programas.append(sig or "")
+                        i += 1
+                    break
+                if c == "l":
+                    if j == len(t) - 1:
+                        i += 1
+                    break
+                j += 1
+            i += 1
+            continue
+        if programa == "perl":
+            j = 1
+            while j < len(t):
+                c = t[j]
+                if c == "i":
+                    en_sitio = True
+                    break                           # el sufijo de perl va siempre pegado
+                if c in "eE":
+                    con_programa = True
+                    if j < len(t) - 1:
+                        programas.append(t[j + 1:])
+                    else:
+                        programas.append(sig or "")
+                        i += 1
+                    break
+                if c in "0lIMmxFCdD":
+                    if c in "IMm" and j == len(t) - 1:
+                        i += 1                      # -I dir / -M mod con valor separado
+                    break                           # el resto del grupo es su argumento
+                j += 1
+            i += 1
+            continue
+        # awk (gawk): `-i inplace` es la edición en sitio; `-f`, `-v`, `-F`, `-e` toman valor.
+        nombre, igual, valor = t.partition("=")
+        if nombre in ("-i", "--include"):
+            lib = valor if igual else (sig or "")
+            en_sitio = en_sitio or lib in ("inplace", "inplace.awk")
+            i += 1 if igual else 2
+            continue
+        if nombre in ("-f", "--file", "-e", "--source"):
+            con_programa = True
+            programas.append(valor if igual else (sig or ""))
+            i += 1 if igual else 2
+            continue
+        if nombre in ("-v", "--assign", "-F", "--field-separator") and not igual:
+            i += 2
+            continue
+        if len(t) > 2 and t[1] in "vFfie" and not t.startswith("--"):
+            if t[1] in "fe":
+                con_programa = True
+                programas.append(t[2:])
+            i += 1
+            continue
+        i += 1
+    if not en_sitio:
+        return [], programas + ficheros, "sin edición en sitio"
+    if not con_programa and ficheros:
+        programas.append(ficheros.pop(0))
+    if programa == "awk":
+        ficheros = [f for f in ficheros if not _ASIGNACION.match(f)]   # `var=valor` no es fichero
+    ficheros = [f for f in ficheros if f and f != "-"]
+    return ficheros, programas, nota
+
+
 def _derivar_segmento(segmento: str) -> Efectos:
     """La derivación cruda, antes de comprobar si lo derivado es de fiar."""
     ef = Efectos()
@@ -606,6 +755,32 @@ def _derivar_segmento(segmento: str) -> Efectos:
         return ef
 
     # 4 · Programas con efecto derivable de sus argumentos.
+    if programa in _ESCRITORES and _ESCRITORES[programa][0] == "en_sitio_opaco" \
+            and any(t == _ESCRITORES[programa][1] or t.startswith(_ESCRITORES[programa][1])
+                    or (programa == "perl" and re.match(r"^-[a-zA-Z]*i", t))
+                    or (programa == "sed" and (t.startswith("--in-place")
+                                               or re.match(r"^-[a-zA-Z]*i", t)))
+                    for t in resto):
+        partes = _en_sitio(programa, segmento)
+        if partes is None:
+            ef.declarar(NO_RESOLUBLE,
+                        f"«{programa}» con edición en sitio y comillas sin cerrar: no se puede "
+                        f"separar su programa de sus ficheros sin inventar el corte")
+            return ef
+        ficheros, programas, _ = partes
+        ef.escrituras.update(ficheros)
+        if programa == "sed" and not any(_SED_ESCRIBE_APARTE.search(p) for p in programas):
+            ef.declarar(RESUELTO, "")
+        elif programa == "sed":
+            ef.declarar(NO_RESOLUBLE,
+                        "el programa de «sed» usa `w`/`W`/`e`: escribe o ejecuta fuera de los "
+                        "ficheros que edita, y eso no se deriva de sus argumentos")
+        else:
+            ef.declarar(NO_RESOLUBLE,
+                        f"«{programa}» edita en sitio sus ficheros, pero su programa es código "
+                        f"de propósito general y puede escribir por otros caminos")
+        return ef
+
     if programa in _ESCRITORES:
         clase, bandera = _ESCRITORES[programa]
         rutas = _rutas(resto)
@@ -697,7 +872,7 @@ def _segmentar(orden: str) -> list:
     Se reutiliza el partidor de `core.policy`, que ya respeta comillas — duplicarlo sería
     tener dos analizadores que divergen, que es el defecto que `core.policy` documenta.
     """
-    from core.policy import _partir, _sin_cuerpos_citados, _sin_literales
+    from core.policy import _partir, _sin_bloque, _sin_cuerpos_citados, _sin_literales
 
     # El cuerpo de un documento aquí citado no se ejecuta, así que tampoco escribe. Sin esto, la
     # prosa `redirige con > /etc/passwd` dentro de un `<<'EOF'` se derivaba como una escritura
@@ -712,6 +887,8 @@ def _segmentar(orden: str) -> list:
     # Lo que va dentro de `$( … )` y de comillas invertidas también se ejecuta.
     for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", _sin_literales(orden)):
         fuera += _partir(a) + _partir(b)
+    # `do cp a b`, `(cp a b)`: el programa es `cp`, no `do`.
+    fuera += [d for x in fuera if (d := _sin_bloque(x)) != x.strip()]
     # `sh -c "…"`: la orden real va dentro.
     for seg in list(fuera):
         t = seg.split()
@@ -721,12 +898,159 @@ def _segmentar(orden: str) -> list:
     return [s for s in fuera if s.strip()]
 
 
+#: Lo que puede cambiar una variable por un camino que este análisis no sigue. Con cualquiera de
+#: ellos en la orden no se propaga NADA: el valor escrito deja de ser el valor en ejecución.
+_CAMBIA_VARIABLES = re.compile(
+    r"(?:^|[\s;&|(`])(?:eval|source|read|declare|typeset|local|readonly|unset|mapfile|"
+    r"readarray|getopts|let|printf\s+-v)(?=[\s;&|)]|$)|(?:^|[;&|\n]\s*)\.\s")
+#: Compuestos del shell: dentro de ellos una asignación ya no es incondicional.
+_COMPUESTOS = {"if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+               "case", "esac", "select", "function", "{", "}", "(", ")", "[[", "]]"}
+#: Variables con semántica propia del shell. `IFS` cambia cómo se parten las palabras.
+_ESPECIALES = {"IFS", "PWD", "OLDPWD", "RANDOM", "SECONDS", "LINENO", "CDPATH", "PS4"}
+#: Un valor se propaga sólo si tiene forma de ruta o de palabra: sin espacios, comillas,
+#: expansión, tilde ni comodines. Lo demás cambia al sustituirse o lo cambia el shell.
+_LITERAL = re.compile(r"^[A-Za-z0-9_./:@%+,=-]+$")
+_ASIG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$", re.DOTALL)
+
+
+def _literal(valor: str) -> str | None:
+    """El valor de una asignación si es un literal propagable; `None` si no lo es."""
+    if len(valor) >= 2 and valor[0] == valor[-1] == "'":
+        v = valor[1:-1]
+    elif len(valor) >= 2 and valor[0] == valor[-1] == '"':
+        v = valor[1:-1]
+        if any(c in v for c in "$`\\"):
+            return None
+    else:
+        v = valor
+    if v.startswith("~") or not _LITERAL.match(v):
+        return None
+    return v
+
+
+def _constantes(orden: str) -> dict:
+    """`{variable: (valor, posición)}` de las asignaciones literales que se pueden propagar.
+
+    Las reglas son las de la solidez, y cada una corresponde a una prueba negativa de
+    `tests/adversarial/test_constantes_literales.py`:
+
+    · UNA sola asignación de esa variable en toda la orden (ni `+=`, ni `for V in`, ni dos);
+    · como sentencia propia (no como prefijo `V=x orden`, que sólo va al entorno de esa orden),
+      a profundidad cero, fuera de tuberías y de compuestos (`if`, `for`, `( … )`, `{ … }`);
+    · incondicional: precedida sólo por el inicio, `;` o un salto de línea —tras `&&` o `||`
+      puede no ejecutarse—;
+    · y nada en la orden que pueda cambiarla por otro camino (`_CAMBIA_VARIABLES`).
+    """
+    import shlex
+
+    # `IFS` no cambia una variable: cambia cómo se parte TODA expansión de la orden.
+    if _CAMBIA_VARIABLES.search(orden) or re.search(r"(?<![\w$])IFS\+?=", orden):
+        return {}
+    texto = orden.replace("\\\n", " ")
+    lx = shlex.shlex(texto.replace("\n", " ; "), posix=False, punctuation_chars=";&|()<>")
+    lx.whitespace_split = True
+    try:
+        toks = list(lx)
+    except ValueError:
+        return {}
+    veces: dict = {}
+    candidatas: dict = {}
+    previo = None               # separador que abre la sentencia actual
+    inicio = True               # ¿el token actual abre una sentencia?
+    compuesto = False
+    profundidad = 0
+    for i, t in enumerate(toks):
+        if t in ("(", "$("):
+            profundidad += 1
+        elif t == ")":
+            profundidad = max(0, profundidad - 1)
+        if t in (";", "&&", "||", "|", "&", ";;", "|&"):
+            previo, inicio = t, True
+            continue
+        if inicio and t in _COMPUESTOS:
+            compuesto = True
+        if inicio and t in ("for", "select") and i + 1 < len(toks):
+            veces[toks[i + 1]] = veces.get(toks[i + 1], 0) + 2      # nunca propagable
+        m = _ASIG.match(t)
+        if m:
+            nombre = m.group(1)
+            veces[nombre] = veces.get(nombre, 0) + (2 if m.group(2) else 1)
+            sig = toks[i + 1] if i + 1 < len(toks) else ";"
+            # Sentencia propia: lo siguiente cierra la sentencia. Si sigue una palabra, es un
+            # prefijo (`V=x orden`) y sólo llega al entorno de esa orden; si sigue `|`, corre en
+            # una subshell. En ninguno de los dos casos fija la variable del shell.
+            sola = sig in (";", "&&", "||")
+            if (inicio and sola and previo in (None, ";") and not compuesto and profundidad == 0
+                    and nombre not in _ESPECIALES):
+                v = _literal(m.group(3))
+                if v is not None:
+                    candidatas[nombre] = v
+        # `export V=x` es la misma asignación: `export` no cierra el inicio de la sentencia.
+        inicio = inicio and t == "export"
+    fuera: dict = {}
+    for nombre, valor in candidatas.items():
+        if veces.get(nombre) != 1:
+            continue
+        pos = re.search(rf"(?<![\w$]){nombre}=", orden)
+        uso = re.search(rf"\${nombre}(?![\w])|\$\{{{nombre}\}}", orden)
+        if pos and uso and uso.start() > pos.start():
+            fuera[nombre] = (valor, pos.start())
+    return fuera
+
+
+def sustituir_constantes(orden: str) -> str:
+    """La orden con `$V`/`${V}` reemplazadas por su literal cuando eso es lo que ejecutará.
+
+    Una asignación literal en la misma orden fija el valor: `D=/tmp/x; echo > $D/f` escribe en
+    `/tmp/x/f`. Sin esto, el destino conservaba `$D`, se declaraba `AMBIGUO` y el guardián
+    preguntaba a una persona —medido sobre un diario real: 3592 de 5613 consultas de
+    `*-sin-resolver` eran de esta forma—. Las reglas que hacen la sustitución sólida están en
+    `_constantes`. Fuera de las comillas simples y sin `\\$`, que el shell tampoco expande.
+    """
+    consts = _constantes(orden)
+    if not consts:
+        return orden
+    fuera, i, simple, doble = [], 0, False, False
+    while i < len(orden):
+        c = orden[i]
+        if c == "\\" and not simple:
+            fuera.append(orden[i:i + 2])
+            i += 2
+            continue
+        if c == "'" and not doble:
+            simple = not simple
+        elif c == '"' and not simple:
+            doble = not doble
+        elif c == "$" and not simple:
+            for nombre, (valor, pos) in consts.items():
+                if i <= pos:
+                    continue
+                for forma in ("${" + nombre + "}", "$" + nombre):
+                    if orden.startswith(forma, i) and (
+                            forma.endswith("}") or not re.match(r"[\w]", orden[i + len(forma):i + len(forma) + 1])):
+                        fuera.append(valor)
+                        i += len(forma)
+                        break
+                else:
+                    continue
+                break
+            else:
+                fuera.append(c)
+                i += 1
+            continue
+        fuera.append(c)
+        i += 1
+    return "".join(fuera)
+
+
 def efectos(orden: str) -> Efectos:
     """`Ê(orden)`: las escrituras que se pueden DEMOSTRAR, y si queda algo sin demostrar.
 
     Sólido en lo que afirma —si dice que escribe en `p`, escribe en `p`— e incompleto por
     construcción: ver el encabezado del módulo.
     """
+    orden = sustituir_constantes(orden)
     total = Efectos()
     for seg in _segmentar(orden):
         total = total | _de_un_segmento(seg)
