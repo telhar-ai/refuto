@@ -574,7 +574,8 @@ def evaluate(policy: Policy, workspace: Path, fact: dict):
         # error: 'runtime'». Vacío es el defecto ESTRICTO: una concesión que no nombre `"*"`
         # no cubre una consulta que no dice desde dónde viene.
         decisiones.append((decide_command(policy, fact["command"], workspace,
-                                          runtime=fact.get("runtime", "")), "command"))
+                                          runtime=fact.get("runtime", ""),
+                                          cwd=fact.get("cwd") or ""), "command"))
     for _ruta_extra in fact.get("paths", [])[1:]:
         # Un sobre de `apply_patch` con varios ficheros: cada destino se evalúa por separado
         # y la composición se queda con el más restrictivo. Mirar sólo el primero dejaba
