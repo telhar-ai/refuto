@@ -6,11 +6,12 @@ pueda ver el ciclo completo en treinta segundos:
 
 ```bash
 python3 refuto.py --workspace examples/espacio-minimo init
+python3 refuto.py --workspace examples/espacio-minimo policy wire --agent kiro
 python3 refuto.py --workspace examples/espacio-minimo verify --offline
 ```
 
-**Ojo:** `init` **escribe dentro de este repositorio** (crea y completa
-`examples/espacio-minimo/.harness/`). Es deliberado —la CI lo usa así— pero le dejará el árbol
+**Ojo:** `init` y `policy wire` **escriben dentro de este repositorio** (crean y completan
+`.harness/` y `.kiro/hooks/` en `examples/espacio-minimo/`). Es deliberado —la CI lo usa así— pero le dejará el árbol
 sucio: `git status` después, y `git checkout`/`git clean` sobre ese directorio si no quiere
 conservarlo. Si prefiere no tocar el repositorio, copie el directorio a `/tmp` y apunte
 `--workspace` allí.

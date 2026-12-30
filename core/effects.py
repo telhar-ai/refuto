@@ -576,7 +576,7 @@ def _analizar_lexico_inline(programa: str, codigo: str, ef: Efectos) -> None:
 
 #: Un token que es redirección y no argumento: `2>/dev/null`, `>`, `&>f`, `<in`. Su destino lo
 #: deriva `_destinos_de_redireccion`; aquí sólo hay que no confundirlo con un fichero.
-_TOKEN_REDIRECCION = re.compile(r"^(\d*|&)?[<>]")
+_TOKEN_REDIRECCION = re.compile(r"^(\d*|&)[<>]")
 
 #: Comandos de `sed` que escriben o ejecutan fuera de los ficheros nombrados: `w fichero`,
 #: `W fichero`, el modificador `w` de `s///w f` y `e orden` (GNU). Con cualquiera de ellos el

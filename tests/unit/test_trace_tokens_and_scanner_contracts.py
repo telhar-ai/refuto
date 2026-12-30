@@ -84,9 +84,14 @@ class ScannerContracts(unittest.TestCase):
 
     def test_known_inventory_and_vulnerability_schemas(self):
         # Esquemas tal como los exige `_valid_tool_report` (ec19dc4): syft JSON schema 16 y
-        # trivy SchemaVersion 2 con `Results` presente.
+        # trivy SchemaVersion 2.
         self.assertTrue(self.call("syft", 0, {"schema": {"version": "16.0.0"}, "artifacts": [], "source": {"id": "fixture", "type": "directory"}, "descriptor": {"name": "syft", "version": "fixture"}})['ok'])
         self.assertTrue(self.call("trivy", 0, {"SchemaVersion": 2, "ArtifactName": ".", "ArtifactType": "filesystem", "CreatedAt": "2026-01-01T00:00:00Z", "Results": []})['ok'])
+        # Trivy omite `Results` si no había nada que analizar; `null` no es lo mismo que ausente.
+        vacio = {"SchemaVersion": 2, "ArtifactName": ".", "ArtifactType": "filesystem"}
+        self.assertTrue(self.call("trivy", 0, vacio)['ok'])
+        self.assertFalse(self.call("trivy", 1, vacio)['ok'])
+        self.assertFalse(self.call("trivy", 0, {**vacio, "Results": None})['ok'])
         # Un secreto de Trivy sin RuleID no se puede citar: el informe no vale como evidencia.
         self.assertFalse(self.call("trivy", 0, {"SchemaVersion": 2, "ArtifactName": ".", "ArtifactType": "filesystem", "Results": [{"Target": "x", "Secrets": [{"StartLine": 1}]}]})['ok'])
 

@@ -250,6 +250,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 refuto.py --workspace examples/espacio-minimo init
+          # El ejemplo usa Kiro, y sin su guardián G-POLICY sale en rojo con razón.
+          python3 refuto.py --workspace examples/espacio-minimo policy wire --agent kiro
 
       - name: Verificar
         # Sin red: en CI no se interrogan servidores HTTP ni se consultan orígenes remotos.
